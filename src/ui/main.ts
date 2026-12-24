@@ -8,11 +8,12 @@ import { Stage } from './battle.js';
 import { esc, lineup, sword } from './html.js';
 import { alliesHtml, battleFrame, foeHtml, hitPad, logHtml, reportHtml, setPad } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
-import { feedBody } from './screens/feed.js';
 import { meBody } from './screens/me.js';
 import { activityHtml, mealLabel, moreHtml, powerHtml, recordFrame, type Tray } from './screens/record.js';
-import { questList, roomList } from './screens/lists.js';
-import { headHtml, navHtml, stripHtml } from './screens/shell.js';
+import { questList } from './screens/lists.js';
+import { noticeBody } from './screens/notice.js';
+import { statsBody } from './screens/stats.js';
+import { headHtml, navHtml, railHtml, stripHtml } from './screens/shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const backend: Backend & TestTools = new LocalBackend(storage);
@@ -26,12 +27,13 @@ const placeInHistory = () => {
   return s?.room && (s.tab === 'battle' || s.tab === 'chat') && view.groups.some(g => g.id === s.room) ? { tab: s.tab, room: s.room } : null;
 };
 let tab: TabId = placeInHistory()?.tab ?? 'battle';
-let room: string | null = placeInHistory()?.room ?? null;   // 中に入っているグループ。null は一覧
+let room: string | null = placeInHistory()?.room ?? null;   // 中に入っているグループ。null は討伐なら一覧、チャットなら通知
 let openId: string | null = null;
 let tray: Tray = null;
 let level: number | null = null;
 let gained = 0;                                  // 直前の記録で増えた力。記録画面で見せる
 let allOpen = false;
+let noticeSince = view.noticeReadAt;             // 通知を開いた時点の既読。これより新しいものを光らせる
 const drafts = new Map<string, string>();
 let bodyKey = '';
 
@@ -66,6 +68,7 @@ function render(toEnd = false) {
   bodyKey = key;
   put($('head'), headHtml(tab, g));
   put($('nav'), navHtml(view, tab));
+  $('rail').hidden = tab !== 'chat'; if (tab === 'chat') put($('rail'), railHtml(view, room));
   put($('strip'), talking ? stripHtml(talking) : '');
   if (moved) { painted.delete($('dock')); put($('dock'), talking ? chatDock(draft(`message:${room}`)) : ''); }
   if (!fighting) { stage?.stop(); stage = null; }
@@ -73,8 +76,8 @@ function render(toEnd = false) {
   if (fighting) { if (moved) { painted.delete(body); put(body, battleFrame); } renderBattle(moved); }
   else if (talking) put(body, chatBody(talking, view.me.id, view.today, openId));
   else if (tab === 'battle') put(body, questList(view));
-  else if (tab === 'chat') put(body, roomList(view));
-  else if (tab === 'feed') put(body, feedBody(view));
+  else if (tab === 'chat') put(body, noticeBody(view, noticeSince));
+  else if (tab === 'stats') put(body, statsBody(view));
   else if (tab === 'me') put(body, meBody(view, openId, testNote()));
   else {
     if (moved) { painted.delete(body); put(body, recordFrame); }
@@ -86,11 +89,12 @@ function render(toEnd = false) {
   else if (moved) body.scrollTop = 0;
 }
 
-/** 下タブを押すと必ず一覧から。room を渡すとその中へ入る */
+/** 下タブを押すと必ず一覧（チャットは通知）から。room を渡すとその中へ入る */
 async function go(next: TabId, into: string | null = null, track = true) {
   if (busy) return;
   if (next !== tab) { gained = 0; tray = null; level = null; }
   const was = room;
+  if (next === 'chat' && !into) noticeSince = view.noticeReadAt;
   tab = next; room = into; openId = null; allOpen = false;
   if (track) {                                   // 端末の「戻る」で一覧に戻れるようにする
     if (room) history[was ? 'replaceState' : 'pushState']({ tab, room }, '');
@@ -107,12 +111,11 @@ window.addEventListener('popstate', () => {
 });
 async function markRead() {
   if (document.hidden) return;
-  if (tab === 'feed') {
-    const unread = view.groups.filter(g => g.unread.feed); if (!unread.length) return;
-    for (const g of unread) await send({ type: 'tab.read', groupId: g.id, tab: 'feed' });
-    render();
-  } else if (room && tab === 'battle') await openBattle();
-  else if (room && tab === 'chat' && group().unread.chat) { await send({ type: 'tab.read', groupId: room, tab: 'chat' }); render(); }
+  if (room && tab === 'battle') return openBattle();
+  if (tab !== 'chat') return;
+  if (room) { const u = group().unread; if (!u.chat && !u.moved) return; await send({ type: 'tab.read', groupId: room, tab: 'chat' }); }
+  else { if (!view.noticeUnread) return; await send({ type: 'notice.read' }); }
+  render();
 }
 
 // ---- 討伐 ----
@@ -202,7 +205,7 @@ async function record(input: RecordInput, clear?: string) {
 
 const actions: Record<string, (value: string, id: string, el: HTMLElement) => unknown> = {
   tab: v => go(v as TabId),
-  enter: (v, id) => go(v as TabId, id),
+  enter: (v, id) => go(v as TabId, id || null),
   back: () => go(tab),
   record: () => go('record'),
   open: (_, id) => { openId = openId === id ? null : id; render(); },
@@ -221,6 +224,7 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   skip: () => { skip = true; resolvePush?.(); },
   next: async () => { await send({ type: 'quest.next', groupId: room! }); render(); },
   allies: () => { allOpen = !allOpen; $('allies').innerHTML = alliesHtml(group(), allOpen); },
+  goal: () => { const g = view.goal; modal(`<h2>目標</h2><form data-form="goal" class="stack"><label for="goal-kg">目標の体重</label><input id="goal-kg" inputmode="decimal" placeholder="kg（なくてもOK）" value="${g?.kg ?? ''}"><label for="goal-text">ひとこと目標</label><input id="goal-text" placeholder="例: 夏の服をかっこよく着る" maxlength="${CONFIG.limits.goal}" value="${esc(g?.text ?? '')}"><button class="hot">決める</button></form><p class="hint">見えるのはじぶんだけです。</p><button data-do="close">やめる</button>`); },
   rename: () => modal(`<h2>なまえを変える</h2>${nameForm(view.me.name, '変える')}<button data-do="close">やめる</button>`),
   hunger: () => {                                // 遊びの自己確認。記録も評価もしない
     const foods = [...HUNGER_FOODS].sort(() => Math.random() - 0.5).slice(0, 4);
@@ -254,6 +258,10 @@ const forms: Record<string, () => unknown> = {
     if (await send({ type: 'message.send', groupId, text })) render(true);
   },
   name: async () => { if (await send({ type: 'profile.rename', name: $<HTMLInputElement>('name').value })) { closeModal(); render(); await markRead(); } },
+  goal: async () => {
+    const kg = $<HTMLInputElement>('goal-kg').value.trim().replace('．', '.');
+    if (await send({ type: 'goal.set', kg: kg ? Number(kg) : null, text: $<HTMLInputElement>('goal-text').value })) { closeModal(); render(); }
+  },
   group: async () => { const r = await send({ type: 'group.create', name: $<HTMLInputElement>('gname').value }); if (r?.type === 'group') { closeModal(); await go('battle', r.groupId); } },
 };
 const sending = new Set<string>();
@@ -265,9 +273,11 @@ document.addEventListener('submit', async e => {
   try { await forms[name]?.(); } finally { sending.delete(name); }
 });
 
-// 送信ボタンを押した時にキーボードを閉じない（閉じると配置が動いて押し損ねる）
-document.addEventListener('pointerdown', e => { if ((e.target as HTMLElement).closest('.keep')) e.preventDefault(); });
-document.addEventListener('mousedown', e => { if ((e.target as HTMLElement).closest('.keep')) e.preventDefault(); });
+// 文字を打っている途中でボタンを押しても、キーボードを閉じない（閉じると配置が動いて押し損ねる）
+for (const type of ['pointerdown', 'mousedown']) document.addEventListener(type, e => {
+  const el = e.target as HTMLElement;
+  if (el.closest('.keep') || document.activeElement?.id === 'message' && el.closest('.messages button')) e.preventDefault();
+});
 
 async function refresh(v: AppView) { if (busy) return; view = v; render(); if (!$<HTMLDialogElement>('modal').open) await markRead(); }
 backend.subscribe(v => { if (!document.hidden) void refresh(v); });

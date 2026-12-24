@@ -23,12 +23,23 @@ function weightHtml(v: AppView): string {
     <svg class="chart" viewBox="0 0 300 64" role="img" aria-label="体重の推移 ${kgs.join('、')}"><polyline points="${pts.map(p => p.join()).join(' ')}"/>${pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4"/>`).join('')}</svg>`;
 }
 
+/** 目標は本人だけが見る。どちらも任意 */
+function goalHtml(v: AppView): string {
+  const g = v.goal, last = v.records.flatMap(r => r.input.kind === 'weight' ? [r.input.kg] : []).at(-1);
+  if (!g || (g.kg === null && !g.text)) return `<button class="ask" data-do="goal"><span><b>目標を決める</b><small>体重でも、ひとことでも</small></span>${icon.next}</button>`;
+  const rest = g.kg === null || last === undefined ? null : Math.round(Math.abs(last - g.kg) * 10) / 10;
+  const reached = rest !== null && (rest === 0 || g.from !== null && (last! - g.kg!) * (g.from - g.kg!) < 0);
+  return `<section class="goal"><div class="row"><h2>目標</h2><button data-do="goal" aria-label="目標を変える">${icon.pen}</button></div>${g.text ? `<p>${esc(g.text)}</p>` : ''}
+    ${g.kg === null ? '' : `<div class="now-kg"><b>${g.kg}<small>kg</small></b><span>${rest === null ? '体重を記録すると、あとどれくらいか出ます' : reached ? '届いた！' : `あと ${rest.toFixed(1)}kg`}</span></div>`}</section>`;
+}
+
 export function meBody(v: AppView, openId: string | null, note: string): string {
   const list = [...v.records].reverse().slice(0, 60);
   return `<div class="me"><section class="who"><span>${spriteSvg('hero', 4, v.me.color)}</span><b>${esc(v.me.name)}</b><button data-do="rename" aria-label="なまえを変える">${icon.pen}</button></section>
+    ${goalHtml(v)}
     <section><h2>体重の推移</h2>${weightHtml(v)}</section>
     <button class="ask" data-do="hunger"><span><b>おなかすいた？</b><small>押すと、食べたいか確かめられる</small></span>${icon.next}</button>
-    <section><h2>記録</h2>${list.length ? byDay(list, r => r.day, v.today, r => `<button class="own" data-do="open" data-id="${r.id}" aria-expanded="${openId === r.id}"><span class="tag">${KIND_LABEL[r.input.kind]}</span><span>${esc(ownText(r))}${r.shared ? '' : '<small>仲間には見せていない</small>'}</span><time>${time(r.at)}</time></button>
+    <section><h2>じぶんの記録</h2>${list.length ? byDay(list, r => r.day, v.today, r => `<button class="own" data-do="open" data-id="${r.id}" aria-expanded="${openId === r.id}"><span class="tag">${KIND_LABEL[r.input.kind]}</span><span>${esc(ownText(r))}${r.shared ? '' : '<small>仲間には見せていない</small>'}</span><time>${time(r.at)}</time></button>
       ${openId === r.id ? `<div class="own-tools"><button data-do="share" data-id="${r.id}" data-value="${r.shared ? '' : '1'}">${r.shared ? '仲間から隠す' : '仲間に見せる'}</button><button data-do="delete" data-id="${r.id}">消す</button></div>` : ''}`) : '<p class="hint">まだありません。食べたもの1つからでOK</p>'}</section>
     <section class="test"><h2>試作版の道具</h2><p class="hint">${note}</p><div class="two"><button data-do="skip-day">1日進める</button><button data-do="reset">最初からやり直す</button></div></section></div>`;
 }

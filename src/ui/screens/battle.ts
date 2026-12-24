@@ -2,7 +2,7 @@ import type { GroupView } from '../../app/view.js';
 import type { Report } from '../../app/world.js';
 import { avatar, dayLabel, esc, sword, time } from '../html.js';
 
-const turnText = (r: Report) => {
+export const turnText = (r: Report) => {
   const t = r.turn;
   switch (t?.action) {
     case 'heal10': case 'heal20': return `敵のHPが${t.amount}回復した`;

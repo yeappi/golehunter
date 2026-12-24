@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Command, Result } from '../src/app/commands';
 import { viewFor } from '../src/app/view';
-import { advance, apply, emptyWorld, questOf, startQuest, type World } from '../src/app/world';
+import { advance, apply, emptyWorld, questOf, startQuest, upgrade, type World } from '../src/app/world';
 import { LocalBackend } from '../src/data/local/backend';
 import { DAY_MS } from '../src/domain/day';
 
@@ -24,8 +24,8 @@ describe('記録とAP', () => {
   test('1回の記録が、コピーされずに全グループへ届く', () => {
     run('a', meal());
     expect([ap('g1', 'a'), ap('g2', 'a'), ap('g1', 'b'), w.records.length]).toEqual([2, 2, 0, 1]);
-    expect(viewFor(w, 'b', NOW).feed[0]!.text).toBe('牛丼');
-    expect(viewFor(w, 'c', NOW).feed[0]!.text).toBe('牛丼');
+    expect(viewFor(w, 'b', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
+    expect(viewFor(w, 'c', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
   });
   test('分けて書いても、消して書き直しても、1日分のAPは同じ', () => {
     run('a', meal('朝')); run('a', meal('昼'));
@@ -41,23 +41,56 @@ describe('記録とAP', () => {
   });
 });
 
-describe('全グループをまとめた活動欄', () => {
-  test('2つのグループで一緒の人の記録は1件。1回のいいねが両方に付き、1回で外れる', () => {
+describe('仲間の動きと通知', () => {
+  test('1回のいいねが、一緒にいる全グループに付いて1回で外れる。通知は本人に1件だけ', () => {
     w.members.push({ groupId: 'g2', userId: 'b', ap: 0, joinedAt: 0 });
-    run('b', meal()); const recordId = w.records[0]!.id;
-    expect([viewFor(w, 'a', NOW).feed.length, viewFor(w, 'a', NOW).feedUnread]).toEqual([1, 1]);
-    run('a', { type: 'like.toggle', recordId });
-    expect(w.likes.map(l => l.groupId)).toEqual(['g1', 'g2']);
-    expect(viewFor(w, 'b', NOW).feed[0]).toMatchObject({ likes: 1 });
-    expect(viewFor(w, 'c', NOW).feed[0]).toMatchObject({ likes: 1, liked: false });
-    run('a', { type: 'like.toggle', recordId }); expect(w.likes.length).toBe(0);
+    run('b', meal()); const recordId = w.records[0]!.id, like = { type: 'like.toggle', recordId };
+    run('a', like);
+    expect(viewFor(w, 'a', NOW).groups.map(g => [g.feed[0]!.likes, g.feed[0]!.liked])).toEqual([[1, true], [1, true]]);
+    expect(viewFor(w, 'b', NOW).notices).toMatchObject([{ kind: 'like', text: '牛丼', from: { id: 'a' } }]);
+    expect([viewFor(w, 'a', NOW).notices.length, viewFor(w, 'c', NOW).notices.length]).toEqual([0, 0]);
+    run('a', like); expect([w.likes.length, w.notices.length]).toEqual([0, 0]);
+    run('a', like); run('b', { type: 'record.delete', recordId }); expect(viewFor(w, 'b', NOW).notices.length).toBe(0);
   });
-  test('一緒のグループがない人のいいねは断る。開くと未読が消える', () => {
+  test('一緒のグループがない人のいいねは断る', () => {
     run('b', meal());
     expect(() => run('c', { type: 'like.toggle', recordId: w.records[0]!.id })).toThrow();
-    expect(viewFor(w, 'a', NOW + 1).feedUnread).toBe(1);
-    run('a', { type: 'tab.read', groupId: 'g1', tab: 'feed' }, NOW + 1);
-    expect(viewFor(w, 'a', NOW + 2).feedUnread).toBe(0);
+  });
+  test('リアクションは相手に届き、自分の発言へは届かない。開くと既読になる', () => {
+    run('a', { type: 'message.send', groupId: 'g1', text: 'やあ' }); const messageId = w.messages[0]!.id;
+    run('a', { type: 'message.react', messageId, reaction: '草' }); run('b', { type: 'message.react', messageId, reaction: 'えらい' });
+    expect(viewFor(w, 'a', NOW)).toMatchObject({ noticeUnread: 1, notices: [{ kind: 'react', reaction: 'えらい', text: 'やあ' }] });
+    run('a', { type: 'notice.read' }); expect(viewFor(w, 'a', NOW).noticeUnread).toBe(0);
+  });
+  test('続けた攻撃は会話で1件にまとまる。敵が変わっても前の分が残る', () => {
+    run('a', meal()); for (let i = 0; i < 2; i++) run('a', { type: 'quest.attack', groupId: 'g1' });
+    w.quests[0]!.status = 'won'; run('a', { type: 'quest.next', groupId: 'g1' });
+    expect(viewFor(w, 'b', NOW).groups[0]).toMatchObject({ raids: [{ userId: 'a', count: 2 }], attacks: [] });
+  });
+});
+
+describe('戦績と目標', () => {
+  test('通算は、古い攻撃の明細が消えても減らない', () => {
+    run('a', meal()); w.quests[0]!.hp = 1; run('a', { type: 'quest.attack', groupId: 'g1' });
+    const before = viewFor(w, 'a', NOW).career;
+    expect(before).toMatchObject({ kills: 1, mvp: 1, hits: 1, killsBy: { [w.quests[0]!.enemyId]: 1 } });
+    expect(viewFor(w, 'b', NOW).career).toMatchObject({ kills: 1, mvp: 0, damage: 0 });
+    advance(w, NOW + 20 * DAY_MS, high);
+    expect(w.attacks.length).toBe(0);
+    const after = viewFor(w, 'a', NOW + 20 * DAY_MS).career;
+    expect([after.damage, after.kills]).toEqual([before.damage, 1]); expect(after.groups[0]!.lost).toBeGreaterThan(0);
+  });
+  test('前の版の保存データも開けて、残っている明細から通算を数える', () => {
+    run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
+    const now = viewFor(w, 'a', NOW).career, old = structuredClone(w) as any;
+    delete old.tallies; delete old.notices; delete old.goals;
+    expect(viewFor(upgrade(old), 'a', NOW).career).toEqual(now);
+  });
+  test('目標は本人だけに見える。おかしな体重は断る', () => {
+    run('a', { type: 'goal.set', kg: 62.5, text: '夏まで' });
+    expect(viewFor(w, 'a', NOW).goal).toMatchObject({ kg: 62.5, text: '夏まで' });
+    const seen = JSON.stringify(viewFor(w, 'b', NOW)); expect(seen).not.toContain('62.5'); expect(seen).not.toContain('夏まで');
+    expect(() => run('a', { type: 'goal.set', kg: NaN, text: '' })).toThrow();
   });
 });
 

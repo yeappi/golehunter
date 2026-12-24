@@ -44,7 +44,21 @@ create table reports (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   day date not null, at timestamptz not null default now(), kind text not null check (kind in ('day', 'won', 'lost')), turn jsonb, damage jsonb not null, mvp uuid[] not null,
   unique (quest_id, kind, day));                      -- 同じ日を二度締めない
-create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, tab text check (tab in ('battle', 'chat', 'feed')), at timestamptz not null, primary key (user_id, group_id, tab));
+create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, tab text check (tab in ('battle', 'chat')), at timestamptz not null, primary key (user_id, group_id, tab));
+-- 本人だけに届くお知らせ（いいね・リアクション）。敵の行動と決着は reports から出す
+create table notices (
+  id uuid primary key default gen_random_uuid(), to_user uuid not null references users on delete cascade, from_user uuid not null references users on delete cascade,
+  group_id uuid not null references groups on delete cascade, record_id uuid references records on delete cascade, message_id uuid references messages on delete cascade,
+  reaction text, at timestamptz not null default now(), check (num_nonnulls(record_id, message_id) = 1));
+create index on notices (to_user, at desc);
+create table notice_reads (user_id uuid primary key references users on delete cascade, at timestamptz not null);
+-- 本人だけが見る目標
+create table goals (user_id uuid primary key references users on delete cascade, kg numeric(4,1) check (kg between 20 and 300), body text not null default '' check (char_length(body) <= 40), from_kg numeric(4,1));
+-- 1人×1グループの通算成績
+create table tallies (
+  group_id uuid not null references groups on delete cascade, user_id uuid not null references users on delete cascade,
+  damage int not null default 0, hits int not null default 0, best int not null default 0, mvp int not null default 0, lost int not null default 0,
+  kills jsonb not null default '{}', primary key (group_id, user_id));
 -- 二重送信の検出。同じ id が来たら、保存済みの結果を返す
 create table commands (id uuid primary key, user_id uuid not null references users on delete cascade, result jsonb not null, at timestamptz not null default now());
 
@@ -62,7 +76,7 @@ revoke all on function in_group(uuid), shares_group(uuid), reaches_me(uuid, time
 grant execute on function in_group(uuid), shares_group(uuid), reaches_me(uuid, timestamptz), can_see_record(uuid) to authenticated;
 
 do $$ declare t text; begin
-  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','reports','reads','commands'] loop
+  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','reports','reads','notices','notice_reads','goals','tallies','commands'] loop
     execute format('alter table golehunter.%I enable row level security', t);
   end loop;
 end $$;
@@ -79,6 +93,10 @@ create policy see on quests for select to authenticated using (in_group(group_id
 create policy see on attacks for select to authenticated using (in_group(group_id));
 create policy see on reports for select to authenticated using (in_group(group_id));
 create policy own on reads for select to authenticated using (user_id = (select auth.uid()));
+create policy own on notices for select to authenticated using (to_user = (select auth.uid()));
+create policy own on notice_reads for select to authenticated using (user_id = (select auth.uid()));
+create policy own on goals for select to authenticated using (user_id = (select auth.uid()));
+create policy see on tallies for select to authenticated using (in_group(group_id));
 -- commands には閲覧の許可を作らない（サーバー専用）
 
 grant usage on schema golehunter to authenticated, service_role;

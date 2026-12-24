@@ -21,17 +21,17 @@ export const CONFIG = {
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
   groupSlots: 3,
-  limits: { message: 500, meal: 500, name: 12, groupName: 16, minutes: 1440, kgMin: 20, kgMax: 300 },
+  limits: { message: 500, meal: 500, name: 12, groupName: 16, goal: 40, minutes: 1440, kgMin: 20, kgMax: 300 },
 };
 
 /** 下のタブ。ここの並びがそのまま画面に出る */
 export const TABS = [
   { id: 'battle', name: '討伐' }, { id: 'chat', name: 'チャット' }, { id: 'record', name: '記録' },
-  { id: 'feed', name: '活動' }, { id: 'me', name: 'じぶん' },
+  { id: 'stats', name: '戦績' }, { id: 'me', name: 'じぶん' },
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
 /** グループごとに未読を数える画面 */
-export type ReadId = 'battle' | 'chat' | 'feed';
+export type ReadId = 'battle' | 'chat';
 
 /** 空腹チェックで例に出す食べ物 */
 export const HUNGER_FOODS = ['ゆで卵', 'かまぼこ', '冷奴', 'アボカド', 'バナナ', '納豆'] as const;

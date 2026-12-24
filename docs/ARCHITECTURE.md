@@ -2,7 +2,7 @@
 
 ```
 ui/       画面と演出。計算も抽選もしない
-  screens/  shell（上・帯・下タブ） / lists（討伐とチャットの入口） / battle / chat / record / feed / me
+  screens/  shell（上・帯・チャットの左端・下タブ） / lists（討伐の入口） / battle / notice（通知） / chat / record / stats（戦績） / me
 data/     backend.ts … 画面から見たサーバーの形
   local/    ブラウザ内の仮サーバーと、仮の仲間（mates.ts）
 app/      commands.ts 操作の一覧 → world.ts 実行 → view.ts 見せてよい情報だけ取り出す
@@ -16,7 +16,9 @@ config.ts 数値と一覧
 
 ## データ
 - 記録は1件だけ保存する。グループごとのコピーは作らないので、消す・隠すと全グループに反映される。
-- いいねは1回の操作で、その記録を一緒に見ている全グループに付ける。活動欄（`AppView.feed`）は全グループ分を1本にし、同じ記録は1件にする。
+- いいねは1回の操作で、その記録を一緒に見ている全グループに付ける。会話に流す記録は `GroupView.feed`、まとめた攻撃は `GroupView.raids`。
+- 通知のうち、いいねとリアクションは `notices` に残し、敵の行動と決着は `reports` から出す。
+- 攻撃の明細は古いものから消すので、通算は `tallies` に別で持つ。
 - APはグループの参加情報が持つ。攻撃は1回ずつ残し、ダメージ集計・MVPはそこから出す。
 - 本番の表は `supabase/migrations/0001_foundation.sql`（**未適用**）。実体重は `record_private` に分け、本人以外は行ごと読めない。
 

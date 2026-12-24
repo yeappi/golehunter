@@ -19,14 +19,24 @@ input::placeholder{color:#978984}
 .badge{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#d5443a;color:#fff;font-size:12px;font-weight:700;line-height:20px;font-style:normal;text-align:center}
 /* 入口の一覧 */
 .quests{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 12px 34px}
-.quest{position:relative;min-width:0;display:flex;flex-direction:column;padding:10px 14px 14px;border-radius:26px;background:var(--grime),var(--card);box-shadow:0 6px 18px #0006;text-align:left;transition:transform .09s}.quest:active,.room:active{transform:scale(.98)}
+.quest{position:relative;min-width:0;display:flex;flex-direction:column;padding:10px 14px 14px;border-radius:26px;background:var(--grime),var(--card);box-shadow:0 6px 18px #0006;text-align:left;transition:transform .09s}.quest:active,.notice:active{transform:scale(.98)}
 .quest:last-child:nth-child(odd){grid-column:1/-1}
 .den{display:grid;place-items:center;height:132px;margin:0 -4px 10px;border-radius:20px;background:radial-gradient(ellipse 60% 14% at 50% 88%,#0009,transparent),radial-gradient(circle at 50% 45%,#c8372d3d,transparent 66%),#120c0c}.quest.menace .den{background:radial-gradient(ellipse 60% 14% at 50% 88%,#0009,transparent),radial-gradient(circle at 50% 45%,#ff4b3880,transparent 70%),#1f0c0b}
 .quest>b{font-size:16px;font-weight:900;line-height:1.35}.quest>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quest .hp{display:block;height:13px;margin:7px 0 4px}.quest .left{font-size:14px}.quest .badge{position:absolute;top:-5px;right:-3px;box-shadow:0 0 0 4px var(--bg)}
 .is-won .left{color:#ffd27a}.is-won .sprite,.is-lost .sprite{opacity:.4}
-.rooms{display:flex;flex-direction:column;gap:9px;padding:14px 12px 34px}.room{display:flex;align-items:center;gap:13px;min-height:76px;padding:12px 14px;border-radius:24px;background:var(--card);box-shadow:0 4px 14px #0004;text-align:left;transition:transform .09s}
-.crest{width:50px;height:50px;flex:none;display:grid;place-items:center;border-radius:18px;background:#4a2522;font-size:20px;font-weight:900}.talk{flex:1;min-width:0}.talk b{font-weight:900}.talk b,.talk small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.talk small{font-size:13px}
-.side{align-self:stretch;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:4px}.room.add{border:2px dashed #5a4a48;background:none;box-shadow:none;color:var(--glow)}.room.add .crest{background:none}
+/* チャットの左端 */
+#mid{flex:1;min-height:0;display:flex}#col{flex:1;min-width:0;display:flex;flex-direction:column}
+#rail{flex:none;width:68px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 0 14px;background:var(--ink);overflow-y:auto}#rail[hidden]{display:none}
+#rail hr{width:30px;height:2px;margin:0;border:0;border-radius:1px;background:#3a2c2c;flex:none}
+#rail button{position:relative;width:100%;height:48px;flex:none;display:grid;place-items:center}#rail button>span{width:48px;height:48px;display:grid;place-items:center;border-radius:24px;background:#261f20;font-size:18px;font-weight:900;transition:border-radius .18s,background .18s}
+#rail button::before{content:"";position:absolute;left:0;width:4px;height:0;border-radius:0 4px 4px 0;background:var(--text);transition:height .18s}
+#rail [aria-current]>span{border-radius:17px;background:var(--hot);box-shadow:0 5px 16px #b8322a66}#rail [aria-current]::before{height:34px}
+#rail .add>span{border:2px dashed #5a4a48;background:none;color:var(--glow)}#rail .badge{position:absolute;right:5px;bottom:-4px;box-shadow:0 0 0 3px var(--ink)}#rail .dot{right:9px;bottom:0}
+.badge.dot{min-width:12px;width:12px;height:12px;padding:0;border-radius:50%;background:var(--glow)}
+/* 通知 */
+.notices{padding:0 10px 24px}.notice{position:relative;width:100%;display:flex;gap:12px;align-items:flex-start;margin-top:7px;padding:11px 12px;border-radius:20px;background:var(--card);text-align:left;transition:transform .09s}.notice.new{background:#3a1f1d;box-shadow:inset 3px 0 0 var(--glow)}
+.face{position:relative;flex:none;width:40px;height:40px}.face>i{position:absolute;right:-6px;bottom:-5px;color:#ff9a87}.face>i svg{display:block;width:19px;height:19px;fill:currentColor;stroke:var(--card);stroke-width:1.5}.foe-face{display:grid;place-items:center;width:40px;height:40px;border-radius:15px;background:#120c0c}.foe-face .sprite{max-width:34px;max-height:34px}
+.talk{flex:1;min-width:0}.talk b,.talk small{display:block;overflow-wrap:anywhere}.talk b{font-weight:900;line-height:1.4}.talk small{font-size:13px;color:var(--text)}.talk .where{font-size:12px;color:var(--dim)}.notice.is-won b{color:#ffd27a}
 #strip{flex:none}#strip button{width:100%;display:flex;align-items:center;gap:12px;padding:7px 14px;background:#271516;text-align:left}#strip button>span{flex:1}#strip .row{font-size:13px}#strip small{color:#ffb0a1;font-weight:700}#strip .hp{display:block;height:11px;margin:3px 0 0}#strip svg:last-child{width:18px;color:var(--sub)}
 #strip .menace{background:#3d1614}
 #nav{flex:none;display:flex;align-items:flex-end;padding:7px 6px calc(8px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:var(--ink);box-shadow:0 -6px 20px #0007;z-index:2}
@@ -47,11 +57,11 @@ input::placeholder{color:#978984}
 .messages{margin-top:auto!important;padding:14px 14px 12px}
 .day{display:flex;align-items:center;gap:12px;margin:18px 0 10px;font-size:12px;color:var(--dim)}.day::before,.day::after{content:"";flex:1;height:2px;border-radius:1px;background:#2b2223}
 .msg{display:grid;grid-template-columns:40px minmax(0,1fr);gap:0 11px;margin-top:14px}.msg.joined{margin-top:0}
-.msg header,.card header{display:flex;align-items:baseline;gap:8px;line-height:1.4}.msg header b{font-size:14px}
+.msg header{display:flex;align-items:baseline;gap:8px;line-height:1.4}.msg header b{font-size:14px}
 .text{display:block;width:100%;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap;padding:1px 0;border-radius:8px;user-select:text}
 .reacts{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0 3px}.react{min-height:32px;padding:0 13px;border-radius:14px;background:#2a2223;font-size:13px}.react.on{background:#4a2522;color:#ffc4b8}.react.add{border:2px dashed #5a4a48;background:none}
 .empty{margin:auto!important;padding:32px 24px;text-align:center;color:var(--sub)}.empty b{display:block;font-size:20px;color:var(--text);margin-bottom:6px}
-.composer{display:flex;gap:8px;padding:10px 12px 12px}.composer input{background:#261f20}
+.composer{display:flex;gap:8px;padding:10px 12px 28px}.composer:focus-within{padding-bottom:12px}.composer input{background:#261f20}
 .round{width:48px;height:48px;flex:none;display:grid;place-items:center;border-radius:18px;background:var(--key)}.round.hot{background:var(--hot)}
 /* 記録 */
 #power{display:flex;align-items:center;justify-content:center;gap:34px;height:168px;padding-bottom:18px;background:repeating-linear-gradient(0deg,#0004 0 2px,transparent 2px 13px),radial-gradient(circle at 70% 30%,#e63c2c66,transparent 60%),#1a1010}
@@ -74,11 +84,18 @@ input::placeholder{color:#978984}
 .own{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;text-align:left}.own>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}.own small{display:block}.me .day{margin:10px 0 4px}
 .own-tools{display:flex;gap:7px;margin:2px 0 8px}.own-tools button{flex:1;min-height:44px;border-radius:14px;background:var(--key);font-size:13px}
 .foods{display:grid;grid-template-columns:1fr 1fr;gap:8px}.foods span{padding:16px 8px;border-radius:18px;background:#0d0a0b80;text-align:center;font-weight:700}
-/* 活動欄 */
-#body>.lineup{margin:12px 12px 0;width:auto;flex:none}.feed{padding:0 12px 24px}
-.card{display:flex;gap:11px;align-items:center;margin-top:8px;padding:12px;border-radius:21px;background:var(--card);box-shadow:0 4px 14px #0004}.card>div{flex:1;min-width:0}.card p{overflow-wrap:anywhere}
+/* 会話に流れる記録と攻撃 */
+.act{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:0 11px;margin-top:6px;padding:3px 0}.act .avatar{justify-self:center;width:28px;height:28px;border-radius:11px;font-size:12px}
+.act p{font-size:14px;line-height:1.45;color:var(--sub);overflow-wrap:anywhere}.act p>b{margin-right:7px;color:var(--text);font-size:13px}.act p>time{margin-left:7px}.act p>span:last-child{display:block}.raid p>span:last-child{color:#ffb0a1}.raid span b{font-size:16px;font-weight:900}
+.act.end{grid-template-columns:auto 1fr;margin:12px 0;padding:10px 14px;border-radius:18px;background:#2b1918}.act.end p>b{font-size:15px}.act.end.is-won p>b{color:#ffd27a}
+/* 戦績 */
+.total>b{display:block;font-size:46px;font-weight:900;line-height:1.15;color:#ffb0a1}.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.tiles div{padding:9px 13px;border-radius:16px;background:#0d0a0b80}.tiles b{display:block;font-size:24px;font-weight:900;line-height:1.25}
+.team{margin-top:12px}.team .hp{height:13px}.dex{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}.dex div{padding:8px 8px 11px;border-radius:18px;background:#0d0a0b80;text-align:center}.dex span{display:grid;place-items:center;height:72px}.dex b,.dex small{display:block}.dex b{font-size:14px}.dex .met .sprite{opacity:.45}.dex .unknown .sprite{filter:brightness(0);opacity:.7}
+.result{display:flex;align-items:center;gap:12px;min-height:54px}.result>.sprite{flex:none}.result>span{flex:1;min-width:0}.result b,.result small{display:block}.result strong{color:var(--dim)}.result.is-won strong{color:#ffd27a}.result em{font-style:normal;font-size:11px;font-weight:900;padding:1px 9px;border-radius:9px;background:#ffd27a;color:#2b1a08}
+.goal .row{align-items:center}.goal .row button{width:44px;height:44px;margin:-8px -8px -8px 0;display:grid;place-items:center;border-radius:15px;background:var(--key)}.goal p{margin:5px 0;font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.stack{display:flex;flex-direction:column;gap:7px}.stack label{font-size:13px;font-weight:700}.stack button{min-height:48px;margin-top:8px;border-radius:18px;font-weight:700}
 .tag{padding:0 9px;border-radius:9px;background:#3a2c2c;font-size:11px;color:#dcc9c3}
-.like{min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:17px;background:var(--key);color:#d8c8c3;font-size:13px}.like.on{background:#4a2522;color:#ff9a87}.like.on svg{fill:currentColor}.like.still{background:none;color:var(--dim)}.raid{background:#2b1918}.raid .like{color:#ffb0a1}
+.like{min-width:48px;min-height:48px;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:17px;background:var(--key);color:#d8c8c3;font-size:13px}.like.on{background:#4a2522;color:#ff9a87}.like.on svg{fill:currentColor}.like.still{background:none;color:var(--dim)}
 /* 討伐 */
 .battle{padding-bottom:28px}.stage{position:relative;background:#120c0c}canvas{display:block;width:100%;height:min(62.5vw,350px,29dvh);object-fit:cover;object-position:50% 80%;image-rendering:pixelated;border-radius:0 0 26px 26px}
 #allies{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;gap:3px;font-size:11px;line-height:1.2}

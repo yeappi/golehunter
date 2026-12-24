@@ -16,6 +16,12 @@ export interface StoredRecord {
 }
 export interface Message { id: string; groupId: string; userId: string; at: number; text: string; reactions: Record<string, string[]> }
 export interface Like { groupId: string; recordId: string; userId: string }
+/** 本人だけに届くお知らせ。敵の行動と決着は reports から出すので、ここには入れない */
+export interface Notice { id: string; to: string; from: string; at: number; groupId: string; about: { recordId: string } | { messageId: string; reaction: string } }
+/** 本人だけが見る目標。from は決めた時の体重 */
+export interface Goal { kg: number | null; text: string; from: number | null }
+/** 1人×1グループの通算成績。攻撃の明細は古いものから消すので、合計は別に持つ */
+export interface Tally { groupId: string; userId: string; damage: number; hits: number; best: number; mvp: number; lost: number; kills: Record<string, number> }
 export interface Attack extends AttackResult { id: string; questId: string; groupId: string; userId: string; day: string; at: number }
 export interface Report {
   id: string; groupId: string; questId: string; at: number; day: string;
@@ -29,12 +35,13 @@ export interface World {
   records: StoredRecord[]; grants: string[];
   messages: Message[]; likes: Like[];
   quests: Quest[]; attacks: Attack[]; reports: Report[];
+  notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
   reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
   done: { id: string; result: Result }[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], messages: [], likes: [], quests: [], attacks: [], reports: [], reads: {}, done: [] });
+  records: [], grants: [], messages: [], likes: [], quests: [], attacks: [], reports: [], notices: [], goals: {}, tallies: [], reads: {}, done: [] });
 
 const newId = (w: World, prefix: string) => `${prefix}${w.nextId++}`;
 export const groupsOf = (w: World, userId: string) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
@@ -69,8 +76,34 @@ function damageBy(w: World, questId: string, day: string | null) {
   const best = Math.max(0, ...Object.values(damage));
   return { damage, mvp: best ? Object.keys(damage).filter(u => damage[u] === best) : [] };
 }
+function tallyOf(w: World, groupId: string, userId: string): Tally {
+  let t = w.tallies.find(x => x.groupId === groupId && x.userId === userId);
+  if (!t) w.tallies.push(t = { groupId, userId, damage: 0, hits: 0, best: 0, mvp: 0, lost: 0, kills: {} });
+  return t;
+}
+function countAttack(w: World, a: Attack) {
+  const t = tallyOf(w, a.groupId, a.userId);
+  t.damage += a.total; t.hits++; t.best = Math.max(t.best, a.total);
+}
+function countResult(w: World, r: Report) {
+  const enemy = w.quests.find(q => q.id === r.questId)?.enemyId;
+  if (r.kind === 'day' || !enemy) return;
+  for (const m of w.members) if (m.groupId === r.groupId) {
+    const t = tallyOf(w, r.groupId, m.userId);
+    if (r.kind === 'lost') { t.lost++; continue; }
+    t.kills[enemy] = (t.kills[enemy] ?? 0) + 1;
+    if (r.mvp.includes(m.userId)) t.mvp++;
+  }
+}
+/** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
+export function upgrade(w: World): World {
+  w.notices ??= []; w.goals ??= {};
+  if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
+  return w;
+}
 function report(w: World, q: Quest, kind: Report['kind'], day: string, at: number, turn: EnemyTurn | null) {
-  w.reports.push({ id: newId(w, 'r'), groupId: q.groupId, questId: q.id, at, day, kind, turn, ...damageBy(w, q.id, kind === 'day' ? day : null) });
+  const r: Report = { id: newId(w, 'r'), groupId: q.groupId, questId: q.id, at, day, kind, turn, ...damageBy(w, q.id, kind === 'day' ? day : null) };
+  w.reports.push(r); countResult(w, r);
 }
 
 /** 日付の切り替わりを処理する。between はその間に起きた他の人の操作（ローカル版では仮の仲間） */
@@ -101,7 +134,7 @@ function trim(w: World, today: string) {
   w.grants = w.grants.filter(k => diffDays(k.split(':')[1]!, today) <= 2);
   const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
   w.attacks = w.attacks.filter(a => keep.has(a.questId));
-  w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600);
+  w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300);
 }
 
 /** 1つの操作を実行する。失敗したら例外で、呼び出し側は変更前の状態を使い続ける */
@@ -129,6 +162,14 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
   switch (cmd.type) {
     case 'profile.rename':
       w.users.find(u => u.id === actor)!.name = text(cmd.name, CONFIG.limits.name); return done;
+    case 'goal.set': {
+      const problem = cmd.kg === null ? null : problemOf({ kind: 'weight', kg: cmd.kg }); if (problem) throw new Rejected(problem);
+      const goal = cmd.text.trim(), last = w.records.filter(r => r.userId === actor && r.input.kind === 'weight').at(-1)?.input;
+      if (goal.length > CONFIG.limits.goal) throw new Rejected(`${CONFIG.limits.goal}文字までで書いてね`);
+      const old = w.goals[actor];
+      w.goals[actor] = { kg: cmd.kg, text: goal, from: old && old.kg === cmd.kg ? old.from : last?.kind === 'weight' ? last.kg : null };
+      return done;
+    }
     case 'group.create': {
       const name = text(cmd.name, CONFIG.limits.groupName);
       if (groupsOf(w, actor).length >= CONFIG.groupSlots) throw new Rejected(`グループは${CONFIG.groupSlots}つまで`);
@@ -154,6 +195,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const r = ownRecord(cmd.recordId);
       w.records = w.records.filter(x => x !== r);
       w.likes = w.likes.filter(l => l.recordId !== r.id);
+      w.notices = w.notices.filter(n => !('recordId' in n.about) || n.about.recordId !== r.id);
       return done;
     }
     case 'message.send':
@@ -168,6 +210,9 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const list = m.reactions[cmd.reaction] ?? [];
       const next = list.includes(actor) ? list.filter(u => u !== actor) : [...list, actor];
       if (next.length) m.reactions[cmd.reaction] = next; else delete m.reactions[cmd.reaction];
+      w.notices = w.notices.filter(n => !(n.from === actor && 'messageId' in n.about && n.about.messageId === m.id && n.about.reaction === cmd.reaction));
+      if (next.includes(actor) && m.userId !== actor)
+        w.notices.push({ id: newId(w, 'n'), to: m.userId, from: actor, at: now, groupId: m.groupId, about: { messageId: m.id, reaction: cmd.reaction } });
       return done;
     }
     case 'like.toggle': {              // 1回押すと、その記録を一緒に見ている全グループに付く
@@ -175,9 +220,11 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const groups = r ? groupsOf(w, actor).filter(g => reaches(w, r, g)) : [];
       if (!r || !groups.length) throw new Rejected('記録が見つかりません');
       if (r.userId === actor) throw new Rejected('自分の記録にはいいねできません');
+      w.notices = w.notices.filter(n => !(n.from === actor && 'recordId' in n.about && n.about.recordId === r.id));
       const others = w.likes.filter(l => !(l.recordId === r.id && l.userId === actor));
       if (others.length < w.likes.length) { w.likes = others; return { type: 'ap', gained: 0 }; }
       w.likes.push(...groups.map(groupId => ({ groupId, recordId: r.id, userId: actor })));
+      w.notices.push({ id: newId(w, 'n'), to: r.userId, from: actor, at: now, groupId: groups[0]!, about: { recordId: r.id } });
       return { type: 'ap', gained: grant(w, actor, day, 'like') };
     }
     case 'quest.attack': {
@@ -188,7 +235,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const { quest, result } = attack(q, day, rng);
       w.quests[w.quests.indexOf(q)] = quest;
       const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: actor, day, at: now };
-      w.attacks.push(a);
+      w.attacks.push(a); countAttack(w, a);
       if (quest.status === 'won') report(w, quest, 'won', day, now, null);
       return { type: 'attack', attack: a, hpBefore: q.hp };
     }
@@ -197,6 +244,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       if (questOf(w, cmd.groupId)?.status !== 'active') startQuest(w, cmd.groupId, day, rng);
       return done;                     // 仲間が先に始めていたら何もしない
     }
+    case 'notice.read': w.reads[`${actor}::notice`] = now; return done;
     case 'tab.read':
       memberOf(w, cmd.groupId, actor);
       w.reads[`${actor}:${cmd.groupId}:${cmd.tab}`] = now; return done;

@@ -10,7 +10,7 @@ export const MATES: Mate[] = [
   { id: 'ken', name: 'けん', color: '#d9a05b', effort: 0.75, meals: ['昼ラーメン、替え玉はがまん', '朝おにぎり、夜は鍋', '昼に唐揚げ定食'],
     lines: ['昼にラーメン行ったのは内緒で', '今日ぜんぜん動いてないわ', '敵しぶとくない？', '帰ったら記録する'] },
   { id: 'mio', name: 'みお', color: '#7fb3a3', effort: 0.95, meals: ['お弁当（唐揚げ多め）', '朝ヨーグルト、昼パスタ、夜は焼き魚', '昼サンドイッチ、夜カレー'],
-    lines: ['活動欄に出てるから全員知ってる', '今日の分おわり。あとよろしく', 'あと一押しほしい', '寝る前に押すだけでいいよ'] },
+    lines: ['ここに出てるから全員知ってる', '今日の分おわり。あとよろしく', 'あと一押しほしい', '寝る前に押すだけでいいよ'] },
   { id: 'riku', name: 'りく', color: '#a98cc4', effort: 0.6, meals: ['だいたいカップ麺', '夜だけ牛丼', '昼コンビニ、夜もコンビニ'],
     lines: ['寝てただけでも押していいんだよね？', '起きた', '一発でかいの出たんだけど', '今日は休む、ごめん'] },
   { id: 'sato', name: 'さとう', color: '#8fa3c8', effort: 0.85, meals: ['社食の日替わり', '昼そば、夜は外食'],
@@ -46,6 +46,10 @@ function planOf(m: Mate, day: string): Plan[] {
     ? Array.from({ length: w.members.find(x => x.groupId === groupId && x.userId === m.id)!.ap }, () => ({ type: 'quest.attack' as const, groupId })) : []);
   add(lunch + 600_000, strike);
   add(night + 600_000, strike);
+  if (r() < 0.6) add(night + 900_000, w => {   // 誰かの発言にリアクション
+    const said = w.messages.filter(x => x.userId !== m.id && dayKey(x.at) === day && groupsOf(w, m.id).includes(x.groupId)).at(-1);
+    return said && !said.reactions['えらい']?.includes(m.id) ? [{ type: 'message.react', messageId: said.id, reaction: 'えらい' }] : [];
+  });
   return plans;
 }
 

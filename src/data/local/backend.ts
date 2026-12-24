@@ -1,6 +1,6 @@
 import { Rejected, type Command } from '../../app/commands.js';
 import { viewFor, type AppView } from '../../app/view.js';
-import { advance, apply, emptyWorld, type World } from '../../app/world.js';
+import { advance, apply, emptyWorld, upgrade, type World } from '../../app/world.js';
 import { DAY_MS, dayKey, dayStart } from '../../domain/day.js';
 import type { Rng } from '../../domain/rng.js';
 import type { Backend, Reply, TestTools } from '../backend.js';
@@ -23,6 +23,7 @@ export function seedWorld(now: number, rng: Rng): World {
   for (const m of w.members) m.ap = 0;
   advance(w, now, rng, mates);
   for (const g of w.groups) w.reads[`${ME}:${g.id}:chat`] = start;
+  w.reads[`${ME}::notice`] = start;
   return w;
 }
 
@@ -39,7 +40,7 @@ export class LocalBackend implements Backend, TestTools {
   private read(): Saved {
     try {
       const s = JSON.parse(this.storage?.getItem(KEY) ?? 'null') as Saved | null;
-      if (s?.world?.version === 2) return s;
+      if (s?.world?.version === 2) { upgrade(s.world); return s; }
     } catch { /* 壊れていたら作り直す */ }
     if (this.memory) return this.memory;
     this.isNew = true;
