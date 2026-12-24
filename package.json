@@ -1,0 +1,6 @@
+{
+  "name": "golehunter",
+  "private": true,
+  "scripts": { "build": "sh build.sh", "test": "bun test" },
+  "devDependencies": { "typescript": "6.0.3" }
+}
