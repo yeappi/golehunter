@@ -3,7 +3,8 @@ import type { Command, Result } from '../src/app/commands';
 import { viewFor } from '../src/app/view';
 import { advance, apply, emptyWorld, questOf, startQuest, upgrade, type World } from '../src/app/world';
 import { LocalBackend } from '../src/data/local/backend';
-import { DAY_MS } from '../src/domain/day';
+import { soloSubs, teamSub } from '../src/app/subs';
+import { DAY_MS, addDays } from '../src/domain/day';
 
 const NOW = Date.parse('2026-12-24T12:00:00+09:00');
 const low = () => 0, high = () => 0.999999;
@@ -123,7 +124,7 @@ describe('戦績と目標', () => {
   test('前の版の保存データも開けて、残っている明細から通算を数える', () => {
     run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
     const now = viewFor(w, 'a', NOW).career, old = structuredClone(w) as any;
-    delete old.tallies; delete old.notices; delete old.goals; delete old.pokes;
+    delete old.tallies; delete old.notices; delete old.goals; delete old.pokes; delete old.wallets; delete old.uses; delete old.subs; delete old.teamDone;
     expect(viewFor(upgrade(old), 'a', NOW).career).toEqual(now);
   });
   test('目標は本人だけに見える。おかしな体重は断る', () => {
@@ -190,6 +191,92 @@ describe('討伐', () => {
     expect([questOf(w, 'g1')!.status, ap('g1', 'a')]).toEqual(['lost', 0]);
     advance(w, NOW + 4 * DAY_MS, high);
     expect(questOf(w, 'g1')!.status).toBe('active');
+  });
+});
+
+describe('サブクエスト', () => {
+  const deal = (u: string, ids: any[], g = 'g1') => { w.subs[`${u}:${g}:2026-12-24`] = { ids, got: {} }; };
+  const say = (extra = {}) => ({ type: 'message.send', groupId: 'g1', text: 'やるぞ', ...extra });
+  const subs = (u = 'a') => viewFor(w, u, NOW).groups[0]!.subs;
+  test('毎日ひとり用2個とみんな用1個。同じ種類は並ばず、見直しても変わらない', () => {
+    advance(w, NOW + 1, low); const first = subs();
+    expect(first.map(s => s.team)).toEqual([false, false, true]);
+    expect(subs()).toEqual(first);
+    for (let i = 0; i < 60; i++) { const s = soloSubs(w, 'a', 'g1', addDays('2026-12-24', i)).ids; expect(new Set(s).size).toBe(2); expect(['cheer', 'poke'].every(x => s.includes(x as any))).toBe(false); expect(['attack', 'useup'].every(x => s.includes(x as any))).toBe(false); }
+  });
+  test('達成するとコインが1回だけ付く。APは増えない', () => {
+    deal('a', ['say', 'attack']); run('a', say()); run('a', say());
+    expect(w.wallets.a!.coins).toBe(10); expect(ap('g1', 'a')).toBe(0);
+    expect(subs()[0]).toMatchObject({ id: 'say', got: 10 });
+  });
+  test('応援はメンション付きの発言だけ。相手が記録したら、別の物に替わる', () => {
+    deal('a', ['cheer', 'attack']); run('a', say()); expect(w.wallets.a).toBeUndefined();
+    run('b', meal()); expect(subs().map(s => s.id)).not.toContain('cheer'); expect(subs().length).toBe(3);
+  });
+  test('応援は相手の通知に届く。別グループの人や自分にはメンションできない', () => {
+    deal('a', ['cheer', 'attack']); run('a', say({ to: 'b' })); expect(w.wallets.a!.coins).toBe(10);
+    expect(viewFor(w, 'b', NOW).notices).toMatchObject([{ kind: 'mention', from: { id: 'a' }, reply: false }]);
+    for (const to of ['a', 'c']) expect(() => run('a', say({ to }))).toThrow();
+  });
+  test('返事には見せてよい文章だけが付く。隠した記録は中身を出さない', () => {
+    run('b', { type: 'record.add', input: { kind: 'weight', kg: 71.3 } }); const re = w.records[0]!.id;
+    deal('a', ['reply', 'attack']); run('a', say({ re, to: 'b' })); expect(w.wallets.a!.coins).toBe(10);
+    expect(viewFor(w, 'a', NOW).groups[0]!.messages[0]!.about).toBe('bの体重 体重を測った');
+    run('b', { type: 'record.share', recordId: re, shared: false });
+    expect(viewFor(w, 'a', NOW).groups[0]!.messages[0]!.about).toBe('見られない記録');
+    expect(() => run('a', say({ re }))).toThrow();
+  });
+  test('いいねは3件で達成。同じ記録に付け直しても増えない', () => {
+    for (let i = 0; i < 3; i++) run('b', meal(`${i}`)); deal('a', ['like', 'attack']);
+    const like = (i: number) => run('a', { type: 'like.toggle', recordId: w.records[i]!.id });
+    like(0); like(0); like(0); expect(subs()[0]).toMatchObject({ now: 1, need: 3 }); like(1); like(2); expect(subs()[0]!.got).toBe(10);
+  });
+  test('みんな用は、そろった瞬間に全員へ券が1枚。1人のグループには出ない', () => {
+    const id = teamSub(w, 'g1', '2026-12-24')!; expect(id).toBeTruthy();
+    for (let i = 0; i < 4; i++) for (const u of ['a', 'b']) run(u, meal());
+    for (let i = 0; i < 10; i++) run('a', { type: 'quest.attack', groupId: 'g1' });
+    expect([w.wallets.a!.tickets, w.wallets.b!.tickets]).toEqual([1 + (w.teamDone['g2:2026-12-24'] ? 1 : 0), 1]);
+    run('a', { type: 'group.create', name: 'ひとり' }); expect(viewFor(w, 'a', NOW).groups.at(-1)!.subs.some(s => s.team)).toBe(false);
+  });
+});
+
+describe('ガチャとアイテム', () => {
+  const item = (kind: any, grade: number | null = 0, until = '2026-12-30', id = `x${n++}`) => ({ id, kind, grade, until });
+  const give = (...items: any[]) => { w.wallets.a = { coins: 0, tickets: 0, seals: {}, items }; };
+  const use = (itemId: string, rng = low) => apply(w, 'a', { id: `u${n++}`, type: 'item.use', groupId: 'g1', itemId } as Command, NOW, rng) as any;
+  const q = () => questOf(w, 'g1')!;
+  test('券を先に使い、なければ100コイン。足りなければ断る。二重に届いても1回分', () => {
+    give(); w.wallets.a!.coins = 150; w.wallets.a!.tickets = 1;
+    run('a', { type: 'gacha.draw' }, NOW, 'same'); run('a', { type: 'gacha.draw' }, NOW, 'same'); expect([w.wallets.a!.coins, w.wallets.a!.tickets, w.wallets.a!.items.length]).toEqual([150, 0, 1]);
+    run('a', { type: 'gacha.draw' }); expect(w.wallets.a!.coins).toBe(50); expect(() => run('a', { type: 'gacha.draw' })).toThrow();
+    expect(w.wallets.a!.items[0]!.until).toBe('2026-12-30');
+  });
+  test('失敗しても減る。足止めは1日伸び、眠り薬は今夜だけ止め、研ぎ石は次の1回だけ会心', () => {
+    const days = q().days; give(item('stop', 0, undefined, 'a1'), item('stop', 0, undefined, 'a2'), item('sleep', 0, undefined, 'a3'), item('sleep', 0, undefined, 'a4'), item('whet', 0, undefined, 'a5'));
+    expect(use('a1', high).ok).toBe(false); expect(q().days).toBe(days); expect(() => use('a1')).toThrow();
+    expect(use('a2').ok).toBe(true); expect(q().days).toBe(days + 1);
+    use('a3'); expect(() => use('a4')).toThrow(); expect(w.wallets.a!.items.map(i => i.id)).toEqual(['a4', 'a5']);
+    use('a5'); run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' }); run('a', { type: 'quest.attack', groupId: 'g1' });
+    expect(w.attacks.map(a => a.tier)).toEqual([3, 0]);
+    advance(w, NOW + DAY_MS, low); expect(w.reports[0]!.turn).toMatchObject({ action: null, drugged: true });
+    advance(w, NOW + 2 * DAY_MS, low); expect(w.reports.filter(r => r.groupId === 'g1').at(-1)!.turn!.action).not.toBeNull();
+  });
+  test('鎧砕きは防御中だけ。敵交換はHPの割合と残り日数を引き継ぐ', () => {
+    give(item('brk', null, undefined, 'b1'), item('swap', null, undefined, 'b2'));
+    expect(() => use('b1')).toThrow(); w.quests[0]!.guardUntil = 2; use('b1'); expect(q().guardUntil).toBe(0);
+    w.quests[0]!.hp = q().maxHp / 2; const old = q(); use('b2', high);
+    expect(q().enemyId).not.toBe(old.enemyId); expect([q().hp / q().maxHp, q().days, q().id]).toEqual([0.5, old.days, old.id]);
+  });
+  test('期限が切れると消え、最後の日は通知が出る。他人の持ち物は見えず、使えない', () => {
+    give(item('stop', 2, '2026-12-24', 'z')); expect(viewFor(w, 'a', NOW)).toMatchObject({ wallet: { items: [{ left: 1 }] }, notices: [{ kind: 'expire' }] });
+    expect(viewFor(w, 'b', NOW).wallet.items).toEqual([]); expect(() => run('b', { type: 'item.use', groupId: 'g1', itemId: 'z' })).toThrow();
+    advance(w, NOW + DAY_MS, high); expect(viewFor(w, 'a', NOW + DAY_MS).wallet.items).toEqual([]);
+  });
+  test('初級3枚で中級1枚。期限が近い物から使い、新しい期限になる', () => {
+    give(item('stop', 0, '2026-12-28', 'm1'), item('sleep', 0, '2026-12-25', 'm2'), item('whet', 0, '2026-12-26', 'm3'), item('stop', 0, '2026-12-27', 'm4'));
+    run('a', { type: 'item.merge', grade: 0, kind: 'whet' });
+    expect(w.wallets.a!.items).toMatchObject([{ id: 'm1' }, { kind: 'whet', grade: 1, until: '2026-12-30' }]);
+    expect(() => run('a', { type: 'item.merge', grade: 0, kind: 'whet' })).toThrow(); expect(() => run('a', { type: 'item.merge', grade: 2, kind: 'whet' })).toThrow();
   });
 });
 

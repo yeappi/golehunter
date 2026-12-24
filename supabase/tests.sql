@@ -12,12 +12,15 @@ insert into golehunter.records(user_id,day,at,kind,public_text) values ('0000000
 insert into golehunter.goals values ('00000000-0000-0000-0000-000000000001',62.5,'夏まで',71.3);
 insert into golehunter.notices(to_user,from_user,group_id,record_id) values ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001');
 insert into golehunter.tallies(group_id,user_id,damage) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',50);
+insert into golehunter.wallets values ('00000000-0000-0000-0000-000000000001',50,1);
+insert into golehunter.items(user_id,kind,grade,until) values ('00000000-0000-0000-0000-000000000001','stop',0,'2026-12-30');
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
 select pg_temp.ok('仲間には、参加後の共有した記録だけ見える', (select count(*) = 1 from golehunter.records));
 select pg_temp.ok('仲間には実体重が見えない', (select count(*) = 0 from golehunter.record_private));
 select pg_temp.ok('目標とお知らせは仲間に見えず、成績は見える', (select count(*) = 0 from golehunter.goals) and (select count(*) = 0 from golehunter.notices) and (select count(*) = 1 from golehunter.tallies));
 select pg_temp.ok('仲間には会話が見える', (select count(*) = 1 from golehunter.messages));
+select pg_temp.ok('コインと持ち物は仲間に見えず、直接増やせない', (select count(*) = 0 from golehunter.wallets) and (select count(*) = 0 from golehunter.items) and pg_temp.fails('update golehunter.wallets set coins = 999'));
 select pg_temp.ok('APを直接書き換えられない', pg_temp.fails('update golehunter.members set ap = 99'));
 select pg_temp.ok('記録を直接追加できない', pg_temp.fails($$insert into golehunter.records(user_id,day,kind,public_text) values (auth.uid(),'2026-12-24','meal','x')$$));
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
@@ -31,4 +34,5 @@ insert into golehunter.quests(group_id,enemy_id,members,start_day,days,max_hp,hp
 select pg_temp.ok('1グループに戦闘中の敵は1体だけ', pg_temp.fails($$insert into golehunter.quests(group_id,enemy_id,members,start_day,days,max_hp,hp) values ('10000000-0000-0000-0000-000000000001','moth',2,'2026-12-24',3,222,222)$$));
 insert into golehunter.pokes(group_id,from_user,to_user,line,day) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',0,'2026-12-24');
 select pg_temp.ok('同じ言葉で同じ日に2回煽れない', pg_temp.fails($$insert into golehunter.pokes(group_id,from_user,to_user,line,day) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',0,'2026-12-24')$$));
+select pg_temp.ok('コインはマイナスにならない', pg_temp.fails('update golehunter.wallets set coins = -1'));
 select pg_temp.ok('APはマイナスにならない', pg_temp.fails('update golehunter.members set ap = -1'));

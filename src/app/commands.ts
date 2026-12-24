@@ -1,4 +1,5 @@
-import type { ReadId } from '../config.js';
+import type { ItemKind, ReadId } from '../config.js';
+import type { Item } from '../domain/items.js';
 import type { RecordInput } from '../domain/records.js';
 import type { Attack } from './world.js';
 
@@ -10,12 +11,15 @@ export type Command = { id: string } & (
   | { type: 'record.add'; input: RecordInput }
   | { type: 'record.share'; recordId: string; shared: boolean }
   | { type: 'record.delete'; recordId: string }
-  | { type: 'message.send'; groupId: string; text: string }
+  | { type: 'message.send'; groupId: string; text: string; to?: string; re?: string }
   | { type: 'message.react'; messageId: string; reaction: string }
   | { type: 'like.toggle'; recordId: string }
   | { type: 'member.poke'; groupId: string; to: string; line: number }
   | { type: 'quest.attack'; groupId: string }
   | { type: 'quest.next'; groupId: string }
+  | { type: 'gacha.draw' }
+  | { type: 'item.merge'; grade: number; kind: ItemKind }
+  | { type: 'item.use'; groupId: string; itemId: string }
   | { type: 'tab.read'; groupId: string; tab: ReadId }
   | { type: 'notice.read' }
 );
@@ -23,6 +27,8 @@ export type Result =
   | { type: 'done' }
   | { type: 'ap'; gained: number; drawn?: boolean }   // drawn: この操作でカードを引いた
   | { type: 'group'; groupId: string }
+  | { type: 'prize'; kind: ItemKind; item: Item } | { type: 'prize'; kind: 'seal'; enemyId: string }
+  | { type: 'use'; ok: boolean }
   | { type: 'attack'; attack: Attack; hpBefore: number };
 
 /** 利用者に見せてよい理由で断る */

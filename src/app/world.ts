@@ -1,11 +1,16 @@
-import { CONFIG, POKES, REACTIONS } from '../config.js';
+import { CONFIG, POKES, REACTIONS, type ItemKind } from '../config.js';
 import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
 import { cardOf, missedShare, rollAp, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
-import { attack, newQuest, settle, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
+import { itemDays, isGraded, lastDay, mergeable, rollPrize, succeeds, type Item, type Wallet } from '../domain/items.js';
+import { attack, daysLeft, isGuarded, newQuest, settle, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
 import type { Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
+import { groupsOf, newId, questOf, reaches, walletOf } from './find.js';
+import { claimSubs, dealSubs, type SubState } from './subs.js';
+
+export { groupsOf, questOf, reaches };
 
 export interface User { id: string; name: string; color: string }
 export interface Group { id: string; name: string; createdDay: string }
@@ -15,8 +20,9 @@ export interface StoredRecord {
   input: RecordInput;             // 実体重を含む。本人以外へは view.ts を通して出す
   deltaKg: number | null; gained: number; shared: boolean;
 }
-export interface Message { id: string; groupId: string; userId: string; at: number; text: string; reactions: Record<string, string[]> }
-export interface Like { groupId: string; recordId: string; userId: string }
+export interface Message { id: string; groupId: string; userId: string; at: number; text: string; reactions: Record<string, string[]>;
+  to?: string; re?: string }      // to: メンションした相手。re: 返事をした記録（消されたら空）
+export interface Like { groupId: string; recordId: string; userId: string; day?: string }
 /** 本人だけに届くお知らせ。敵の行動と決着は reports から出すので、ここには入れない */
 export interface Notice { id: string; to: string; from: string; at: number; groupId: string; about: { recordId: string } | { messageId: string; reaction: string } }
 /** 本人だけが見る目標。from は決めた時の体重 */
@@ -35,6 +41,8 @@ export interface Report {
 }
 /** 煽り。line は config の POKES の番号 */
 export interface Poke { id: string; groupId: string; from: string; to: string; line: number; at: number; day: string }
+/** アイテムを使った記録。会話に流す */
+export interface Use { id: string; groupId: string; userId: string; questId: string; at: number; kind: ItemKind; grade: number | null; ok: boolean }
 export interface World {
   version: 2; nextId: number; advancedAt: number;
   users: User[]; groups: Group[]; members: Member[];
@@ -44,18 +52,15 @@ export interface World {
   quests: Quest[]; attacks: Attack[]; reports: Report[];
   pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
   reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
+  wallets: Record<string, Wallet>; uses: Use[];
+  subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
+  teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, done: [] });
+  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], subs: {}, teamDone: {}, done: [] });
 
-const newId = (w: World, prefix: string) => `${prefix}${w.nextId++}`;
-export const groupsOf = (w: World, userId: string) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
-/** その記録がグループに届いているか。参加する前の記録は、後から入ったグループには出さない */
-export const reaches = (w: World, r: StoredRecord, groupId: string) =>
-  r.shared && w.members.some(m => m.groupId === groupId && m.userId === r.userId && r.at >= m.joinedAt);
-export const questOf = (w: World, groupId: string) => w.quests.filter(q => q.groupId === groupId).at(-1) ?? null;
 const memberOf = (w: World, groupId: string, userId: string) => {
   const m = w.members.find(x => x.groupId === groupId && x.userId === userId);
   if (!m) throw new Rejected('このグループには参加していません');
@@ -112,7 +117,7 @@ function countResult(w: World, r: Report) {
 }
 /** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
 export function upgrade(w: World): World {
-  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {};
+  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.subs ??= {}; w.teamDone ??= {};
   for (const r of w.reports) { r.asleep ??= []; r.culprit ??= []; }
   if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
   for (const t of w.tallies) { t.guilty ??= 0; t.slept ??= 0; }
@@ -152,6 +157,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
     trim(w, today);
   }
   if (now > w.advancedAt) { between(w, w.advancedAt, now); w.advancedAt = now; }
+  for (const u of w.users) { dealSubs(w, u.id, dayKey(now)); claimSubs(w, u.id, now, dayKey(now), rng); }
 }
 
 function trim(w: World, today: string) {
@@ -159,6 +165,11 @@ function trim(w: World, today: string) {
   for (const k of Object.keys(w.draws)) if (!w.grants.includes(k)) delete w.draws[k];
   const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
   w.attacks = w.attacks.filter(a => keep.has(a.questId));
+  const live = (k: string) => diffDays(k.slice(k.lastIndexOf(':') + 1), today) <= 2;
+  for (const k of Object.keys(w.subs)) if (!live(k)) delete w.subs[k];
+  for (const k of Object.keys(w.teamDone)) if (!live(k)) delete w.teamDone[k];
+  for (const b of Object.values(w.wallets)) b.items = b.items.filter(i => itemDays(i, today) > 0);
+  w.uses = w.uses.slice(-200);
   w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300); w.pokes = w.pokes.slice(-300);
 }
 
@@ -166,7 +177,11 @@ function trim(w: World, today: string) {
 export function apply(w: World, actor: string, cmd: Command, now: number, rng: Rng): Result {
   const before = w.done.find(d => d.id === cmd.id);
   if (before) return before.result;    // 二重送信は同じ結果を返すだけ
+  const day = dayKey(now);
+  dealSubs(w, actor, day);
   const result = run(w, actor, cmd, now, rng);
+  claimSubs(w, actor, now, day, rng);
+  dealSubs(w, actor, day);
   w.done = [...w.done, { id: cmd.id, result }].slice(-100);
   return result;
 }
@@ -224,13 +239,16 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const r = ownRecord(cmd.recordId);
       w.records = w.records.filter(x => x !== r);
       w.likes = w.likes.filter(l => l.recordId !== r.id);
+      for (const m of w.messages) if (m.re === r.id) m.re = '';   // 返事は残し、記録の中身だけ消す
       w.notices = w.notices.filter(n => !('recordId' in n.about) || n.about.recordId !== r.id);
       return done;
     }
     case 'message.send':
       memberOf(w, cmd.groupId, actor);
+      if (cmd.to && (cmd.to === actor || memberOf(w, cmd.groupId, cmd.to).joinedAt > now)) throw new Rejected('それは送れません');
+      if (cmd.re) { const r = w.records.find(x => x.id === cmd.re); if (!r || r.userId === actor || !reaches(w, r, cmd.groupId)) throw new Rejected('記録が見つかりません'); }
       w.messages.push({ id: newId(w, 'm'), groupId: cmd.groupId, userId: actor, at: now,
-        text: text(cmd.text, CONFIG.limits.message), reactions: {} });
+        text: text(cmd.text, CONFIG.limits.message), reactions: {}, ...(cmd.to ? { to: cmd.to } : {}), ...(cmd.re ? { re: cmd.re } : {}) });
       return done;                     // 発言にAPは付けない
     case 'message.react': {
       const m = w.messages.find(x => x.id === cmd.messageId);
@@ -252,7 +270,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       w.notices = w.notices.filter(n => !(n.from === actor && 'recordId' in n.about && n.about.recordId === r.id));
       const others = w.likes.filter(l => !(l.recordId === r.id && l.userId === actor));
       if (others.length < w.likes.length) { w.likes = others; return { type: 'ap', gained: 0 }; }
-      w.likes.push(...groups.map(groupId => ({ groupId, recordId: r.id, userId: actor })));
+      w.likes.push(...groups.map(groupId => ({ groupId, recordId: r.id, userId: actor, day })));
       w.notices.push({ id: newId(w, 'n'), to: r.userId, from: actor, at: now, groupId: groups[0]!, about: { recordId: r.id } });
       return { type: 'ap', gained: grant(w, actor, day, 'like', () => CONFIG.likeAp) };
     }
@@ -269,7 +287,8 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       if (!q || q.status !== 'active') throw new Rejected('この敵との戦いは終わっています');
       if (m.ap < CONFIG.attackCost) throw new Rejected('APが足りません');
       m.ap -= CONFIG.attackCost;
-      const { quest, result } = attack(q, day, rng);
+      const { quest, result } = attack(q, day, rng, q.whet?.includes(actor));
+      if (quest.whet) quest.whet = quest.whet.filter(u => u !== actor);
       w.quests[w.quests.indexOf(q)] = quest;
       const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: actor, day, at: now };
       w.attacks.push(a); countAttack(w, a);
@@ -280,6 +299,40 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       memberOf(w, cmd.groupId, actor);
       if (questOf(w, cmd.groupId)?.status !== 'active') startQuest(w, cmd.groupId, day, rng);
       return done;                     // 仲間が先に始めていたら何もしない
+    }
+    case 'gacha.draw': {
+      const b = w.wallets[actor] = walletOf(w, actor);
+      if (b.tickets) b.tickets--; else if (b.coins >= CONFIG.gacha.cost) b.coins -= CONFIG.gacha.cost; else throw new Rejected('コインが足りません');
+      const p = rollPrize(rng);
+      if (p.kind === 'seal') { b.seals[p.enemyId] = (b.seals[p.enemyId] ?? 0) + 1; return { type: 'prize', kind: 'seal', enemyId: p.enemyId }; }
+      const item: Item = { id: newId(w, 'i'), kind: p.kind, grade: p.grade, until: lastDay(day) };
+      b.items.push(item); return { type: 'prize', kind: p.kind, item };
+    }
+    case 'item.merge': {
+      const b = walletOf(w, actor), from = mergeable(b.items.filter(i => itemDays(i, day) > 0), cmd.grade);
+      if (!from || !isGraded(cmd.kind)) throw new Rejected('枚数が足りません');
+      const item: Item = { id: newId(w, 'i'), kind: cmd.kind, grade: cmd.grade + 1, until: lastDay(day) };
+      b.items = [...b.items.filter(i => !from.includes(i)), item];
+      return { type: 'prize', kind: item.kind, item };
+    }
+    case 'item.use': {                 // 使えない時は断る。使ったら、失敗しても減る
+      memberOf(w, cmd.groupId, actor);
+      const b = walletOf(w, actor), item = b.items.find(i => i.id === cmd.itemId && itemDays(i, day) > 0), q = questOf(w, cmd.groupId);
+      if (!item) throw new Rejected('アイテムが見つかりません');
+      if (!q || q.status !== 'active') throw new Rejected('この敵との戦いは終わっています');
+      if (item.kind === 'sleep' && q.sleepDay === day) throw new Rejected('もう眠っています');
+      if (item.kind === 'sleep' && daysLeft(q, day) <= 1) throw new Rejected('今日が最後の日。先に足止めチケットを');
+      if (item.kind === 'whet' && q.whet?.includes(actor)) throw new Rejected('もう研いであります');
+      if (item.kind === 'brk' && !isGuarded(q, day)) throw new Rejected('防御が上がっている時だけ使えます');
+      b.items = b.items.filter(i => i !== item);
+      const ok = succeeds(item.grade, rng);
+      if (ok) {
+        const next: Quest = item.kind === 'stop' ? { ...q, days: q.days + 1 } : item.kind === 'sleep' ? { ...q, sleepDay: day } : item.kind === 'whet' ? { ...q, whet: [...(q.whet ?? []), actor] }
+          : item.kind === 'brk' ? { ...q, guardUntil: 0 } : swapEnemy(q, rng);
+        w.quests[w.quests.indexOf(q)] = next;
+      }
+      w.uses.push({ id: newId(w, 'u'), groupId: q.groupId, userId: actor, questId: q.id, at: now, kind: item.kind, grade: item.grade, ok });
+      return { type: 'use', ok };
     }
     case 'notice.read': w.reads[`${actor}::notice`] = now; return done;
     case 'tab.read':

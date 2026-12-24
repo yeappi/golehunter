@@ -1,16 +1,12 @@
 import type { AppView } from '../../app/view.js';
 import type { StoredRecord } from '../../app/world.js';
-import { ACTIVITY_LEVELS, EXERCISE_LEVELS } from '../../config.js';
-import { formatDelta, KIND_LABEL } from '../../domain/records.js';
+import { formatDelta, KIND_LABEL, publicText } from '../../domain/records.js';
 import { byDay, esc, icon, time } from '../html.js';
 import { spriteSvg } from '../sprites.js';
 
 const ownText = (r: StoredRecord) => {
   const i = r.input;
-  if (i.kind === 'meal') return i.text;
-  if (i.kind === 'activity') return ACTIVITY_LEVELS[i.level]!;
-  if (i.kind === 'exercise') return `${EXERCISE_LEVELS[i.level]}${i.minutes ? ` ${i.minutes}分` : ''}`;
-  return `${i.kg}kg`;
+  return i.kind === 'weight' ? `${i.kg}kg` : publicText(i, null);
 };
 
 function weightHtml(v: AppView): string {

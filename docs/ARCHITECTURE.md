@@ -2,11 +2,13 @@
 
 ```
 ui/       画面と演出。計算も抽選もしない
-  screens/  shell（上・帯・チャットの左端・下タブ） / lists（討伐の入口） / battle / notice（通知） / team（チームの入口・メンバー・これまでの戦い） / chat / tasks（クエスト。開封の演出は `ui/reveal.ts`、音は `ui/sound.ts`） / stats（戦績） / me
+  screens/  shell（上・帯・チャットの左端・下タブ） / lists（討伐の入口） / battle / notice（通知） / team（チームの入口・メンバー・これまでの戦い） / chat / tasks（記録カード） / subs（サブクエスト） / items（ガチャと持ち物） / stats（戦績） / me
+  reveal（カードの開封）・use（アイテムの演出）・sparks（火花）・sound（合成音）
 data/     backend.ts … 画面から見たサーバーの形
   local/    ブラウザ内の仮サーバーと、仮の仲間（mates.ts）
-app/      commands.ts 操作の一覧 → world.ts 実行 → view.ts 見せてよい情報だけ取り出す
-domain/   日付・記録・AP・カードの抽選（cards）・クエストの純粋なルール
+app/      find（探す小さな関数）・subs（サブクエストの進み具合と報酬）
+          commands.ts 操作の一覧 → world.ts 実行 → view.ts 見せてよい情報だけ取り出す
+domain/   日付・記録・AP・カードの抽選（cards）・ガチャとアイテム（items）・クエストの純粋なルール
 config.ts 数値と一覧
 ```
 依存は上から下への一方向。
@@ -22,6 +24,8 @@ config.ts 数値と一覧
 - いいねは1回の操作で、その記録を一緒に見ている全グループに付ける。会話に流す記録は `GroupView.feed`、まとめた攻撃は `GroupView.raids`。
 - 通知のうち、いいねとリアクションは `notices` に残し、敵の行動と決着は `reports` から出す。
 - 攻撃の明細は古いものから消すので、通算は `tallies` に別で持つ。
+- コイン・券・アイテム・シールは `wallets`（本人だけ）。使った結果は `uses` に残し、会話に出す。
+- 今日のサブクエストは `subs` に残し、出た物を途中で変えない。達成は操作のたびに `claimSubs` が確かめる。画面は前後のデータの差から知らせを出す。
 - APはグループの参加情報が持つ。攻撃は1回ずつ残し、ダメージ集計・MVPはそこから出す。
 - 本番の表は `supabase/migrations/0001_foundation.sql`（**未適用**）。実体重は `record_private` に分け、本人以外は行ごと読めない。
 

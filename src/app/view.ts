@@ -1,13 +1,20 @@
-import { TASKS, POKES, type ReadId } from '../config.js';
-import { dayKey } from '../domain/day.js';
+import { TASKS, POKES, SOLO_SUBS, type ReadId, type SubId } from '../config.js';
+import { dayKey, dayStart } from '../domain/day.js';
 import { cardOf, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake } from '../domain/points.js';
 import { actChance, daysLeft, enemyOf, isGuarded } from '../domain/quest.js';
-import { publicText, type RecordKind } from '../domain/records.js';
-import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type User, type World } from './world.js';
+import { KIND_LABEL, publicText, type RecordKind } from '../domain/records.js';
+import { itemDays, itemName, type Item } from '../domain/items.js';
+import { walletOf } from './find.js';
+import { progress, replyTo, sleeperOf, soloSubs, teamKey, teamSub } from './subs.js';
+import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Use, type User, type World } from './world.js';
 
 export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
+/** サブクエスト。got は達成した時のコイン（みんな用は0）で、まだなら null */
+export interface SubView { id: SubId; team: boolean; now: number; need: number; got: number | null }
+/** 会話の1件。about は返事をした記録の、見せてよい文章 */
+export interface MessageView extends Message { about: string | null }
 /** 続けて行った攻撃をまとめたもの */
 export interface Raid { questId: string; enemyName: string; userId: string; at: number; day: string; count: number; total: number }
 export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number;
@@ -15,16 +22,20 @@ export interface MemberView extends User { ap: number; active: boolean; damageTo
 export interface QuestView {
   id: string; enemyId: string; enemyName: string; hp: number; maxHp: number; status: 'active' | 'won' | 'lost';
   daysLeft: number; guarded: boolean; menace: boolean; stars: number;
+  asleep: boolean; whetted: boolean;   // 今夜は動かない／じぶんの次の攻撃が会心
 }
 export interface ReportView extends Report { enemyId: string; enemyName: string; sleepers: string; culprits: string[]; mvps: string[] }   // 名前にしたもの
 export interface GroupView {
-  id: string; name: string; members: MemberView[]; messages: Message[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[];
+  id: string; name: string; members: MemberView[]; messages: MessageView[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[]; uses: Use[];
+  subs: SubView[]; sleeper: User | null; reply: { recordId: string; from: User; text: string } | null;   // 応援と返事の相手
   quest: QuestView | null; attacks: Attack[]; reports: ReportView[];
   unread: Record<'battle' | 'chat', number> & { moved: boolean };   // moved: 会話以外に、新しい記録がある
   battleReadAt: number;
 }
 export type NoticeView = { id: string; at: number; groupId: string; groupName: string } & (
   | { kind: 'like' | 'react' | 'poke'; from: User; text: string; reaction: string }
+  | { kind: 'mention'; from: User; text: string; reply: boolean }
+  | { kind: 'expire'; text: string } | { kind: 'team' }
   | { kind: 'report'; report: ReportView });
 export interface CareerView {
   damage: number; hits: number; best: number; kills: number; mvp: number; guilty: number; slept: number;
@@ -36,6 +47,7 @@ export interface CardView { id: TaskId; expect: number; mark: string; got: numbe
 export interface AppView {
   me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; cards: CardView[];
   notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; career: CareerView;
+  wallet: { coins: number; tickets: number; items: (Item & { left: number })[]; seals: Record<string, number> };   // 期限が近い順。じぶんの分だけ
 }
 
 /** 攻撃を1回ずつ流すと会話が埋もれるので、10分以内に続いた分は1件にする */
@@ -64,7 +76,13 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     const q = questOf(w, g.id);
     const all = w.attacks.filter(a => a.groupId === g.id), attacks = all.filter(a => a.questId === q?.id);
     const sum = (u: string, day?: string) => attacks.reduce((s, a) => s + (a.userId === u && (!day || a.day === day) ? a.total : 0), 0);
-    const messages = w.messages.filter(m => m.groupId === g.id);
+    const messages = w.messages.filter(m => m.groupId === g.id).map((m): MessageView => {
+      const r = m.re === undefined ? null : w.records.find(x => x.id === m.re && reaches(w, x, g.id));
+      return { ...m, about: m.re === undefined ? null : r ? `${nameOf(r.userId)}の${KIND_LABEL[r.input.kind]} ${publicText(r.input, r.deltaKg)}` : '見られない記録' }; });
+    const solo = soloSubs(w, userId, g.id, today), team = teamSub(w, g.id, today), asleep = sleeperOf(w, userId, g.id, today), said = replyTo(w, userId, g.id, today);
+    const subs = [...solo.ids, ...(team ? [team] : [])].map((id): SubView => { const p = progress(w, id, userId, g.id, today), mine = SOLO_SUBS.some(s => s.id === id);
+      const got = mine ? solo.got[id] ?? null : w.teamDone[teamKey(g.id, today)] ? 0 : null;
+      return { id, team: !mine, now: got === null ? Math.min(p.now, p.need) : p.need, need: p.need, got }; });
     const reports = w.reports.filter(r => r.groupId === g.id && r.at >= joinedAt)
       .map((r): ReportView => ({ ...r, enemyId: w.quests.find(x => x.id === r.questId)?.enemyId ?? 'moth', enemyName: enemyName(r.questId), culprits: r.culprit.map(nameOf), mvps: r.mvp.map(nameOf),
         sleepers: r.asleep.length > 1 && r.asleep.length >= ids.length ? '全員' : r.asleep.length > 2 ? `${nameOf(r.asleep[0]!)}たち${r.asleep.length}人` : r.asleep.map(nameOf).join('と') }));
@@ -76,18 +94,22 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     const readAt = (c: ReadId) => w.reads[`${userId}:${g.id}:${c}`] ?? 0;
     const fresh = (list: { at: number; userId?: string }[], c: ReadId) => list.filter(x => x.at > readAt(c) && x.userId !== userId).length;
     return {
-      id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName),
+      id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName), uses: w.uses.filter(u => u.groupId === g.id && u.at >= joinedAt),
+      subs, sleeper: asleep ? userOf(asleep) : null, reply: said && { recordId: said.id, from: userOf(said.userId), text: publicText(said.input, said.deltaKg) },
       pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
       members: ids.map(m => { const t = w.tallies.find(x => x.groupId === g.id && x.userId === m.userId);
         return { ...userOf(m.userId), ap: m.ap, damageAll: t?.damage ?? 0, mvp: t?.mvp ?? 0, guilty: t?.guilty ?? 0,
         active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) }; }),
       quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status, stars: enemyOf(q).stars,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
-        menace: q.status === 'active' && actChance(missedOf(w, g.id, today)) >= 0.5 },
+        asleep: q.sleepDay === today, whetted: !!q.whet?.includes(userId),
+        menace: q.status === 'active' && q.sleepDay !== today && actChance(missedOf(w, g.id, today)) >= 0.5 },
       unread: { chat: fresh(messages, 'chat'), moved: Math.min(fresh(feed, 'chat'), fresh(feed, 'log')) > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },
     };
   });
 
+  const bag = walletOf(w, userId), items = bag.items.map(i => ({ ...i, left: itemDays(i, today) })).filter(i => i.left > 0).sort((a, b) => a.left - b.left);
+  const dying = items.filter(i => i.left === 1);
   const notices = [
     ...w.notices.filter(n => n.to === userId && mine.includes(n.groupId)).flatMap((n): NoticeView[] => {
       const base = { id: n.id, at: n.at, groupId: n.groupId, groupName: w.groups.find(g => g.id === n.groupId)!.name, from: userOf(n.from) };
@@ -99,6 +121,9 @@ export function viewFor(w: World, userId: string, now: number): AppView {
       return m ? [{ ...base, kind: 'react', text: m.text, reaction: n.about.reaction }] : [];
     }),
     ...groups.flatMap(g => g.pokes.filter(p => p.to === userId).map((p): NoticeView => ({ id: p.id, at: p.at, groupId: g.id, groupName: g.name, kind: 'poke', from: userOf(p.from), text: p.text, reaction: '' }))),
+    ...groups.flatMap(g => g.messages.filter(m => m.to === userId).map((m): NoticeView => ({ id: m.id, at: m.at, groupId: g.id, groupName: g.name, kind: 'mention', from: userOf(m.userId), text: m.text, reply: m.re !== undefined }))),
+    ...groups.flatMap((g): NoticeView[] => { const at = w.teamDone[teamKey(g.id, today)]; return at ? [{ id: `team:${g.id}:${today}`, at, groupId: g.id, groupName: g.name, kind: 'team' }] : []; }),
+    ...(dying.length ? [{ id: `expire:${today}`, at: dayStart(today), groupId: '', groupName: 'アイテム', kind: 'expire', text: dying.map(itemName).join('、') } satisfies NoticeView] : []),
     ...groups.flatMap(g => g.reports.map((r): NoticeView => ({ id: r.id, at: r.at, groupId: g.id, groupName: g.name, kind: 'report', report: r }))),
   ].sort((a, b) => b.at - a.at).slice(0, 80);
   const noticeReadAt = w.reads[`${userId}::notice`] ?? 0;
@@ -119,7 +144,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
 
   return {
     me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
-    goal: w.goals[userId] ?? null, career,
+    goal: w.goals[userId] ?? null, career, wallet: { coins: bag.coins, tickets: bag.tickets, items, seals: bag.seals },
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),
     cards: TASKS.map(t => { const { kind } = cardOf(userId, today, t.id);
       return { id: t.id, expect: kind.expect, mark: kind.mark, got: w.draws[grantKey(userId, today, t.id)] ?? null }; }),

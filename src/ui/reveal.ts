@@ -18,7 +18,7 @@ export async function playReveal(r: Reveal): Promise<void> {
   const from = r.card.getBoundingClientRect();
   const layer = document.createElement('div');
   layer.id = 'reveal'; layer.className = `r${r.rank}`; layer.setAttribute('role', 'status');
-  layer.innerHTML = `<i class="rays"></i><canvas></canvas><div class="opening"><small>${r.name}</small><span class="seal"><small>期待度</small><b>${r.expect}<i>%</i></b></span></div><p class="prize"></p>`;
+  layer.innerHTML = `<i class="rays"></i><canvas></canvas><div class="opening"><b>${r.name}</b><small>期待度</small><em>${r.expect}<i>%</i></em></div><p class="prize"></p>`;
   document.body.append(layer);
   const box = layer.querySelector<HTMLElement>('.opening')!, prize = layer.querySelector<HTMLElement>('.prize')!, canvas = layer.querySelector('canvas')!, c = canvas.getContext('2d')!;
   const W = layer.clientWidth, H = layer.clientHeight, cx = W / 2, cy = H * 0.46, dpr = Math.min(2, devicePixelRatio || 1);
@@ -41,6 +41,7 @@ export async function playReveal(r: Reveal): Promise<void> {
     for (const p of dots) { p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; c.globalAlpha = Math.min(1, 2 * p.life / p.max); c.fillStyle = p.color; c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size); }
     c.globalAlpha = 1; frame = requestAnimationFrame(draw);
   };
+  box.style.width = `${Math.min(from.width, W - 24)}px`;
   let rank = r.rank;
   frame = requestAnimationFrame(draw);
 
@@ -51,18 +52,22 @@ export async function playReveal(r: Reveal): Promise<void> {
   const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* 振動できない端末 */ } };
 
   try {
+    if (!calm) {                                 // その場で震えてから、横長のまま前に出てくる
+      layer.classList.add('wait'); sfx.beat(0); buzz(15);
+      r.card.animate([0, -3, 3, -4, 4, -3, 3, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 260 });
+      await wait(260); layer.classList.remove('wait');
+    }
     r.card.style.visibility = 'hidden';
     if (!calm) {
-      const s = from.width / box.offsetWidth;
-      box.animate([{ transform: `translate(${from.left + from.width / 2 - cx}px,${from.top + from.height / 2 - cy}px) scale(${s})` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,1.3,.4,1)' });
-      sfx.lift(); await wait(220);
+      box.animate([{ transform: `translate(${from.left + from.width / 2 - cx}px,${from.top + from.height / 2 - cy}px)` }, { transform: 'scale(1.06)', offset: 0.75 }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.3,1)' });
+      sfx.lift(); await wait(260);
       // 溜め。長さは毎回違い、鼓動がだんだん速くなる
       const [min, max] = CONFIG.reveal.charge, total = min + Math.random() * (max - min) + r.steps * CONFIG.reveal.perStep;
       layer.classList.add('charge');
       const beats = Math.max(3, Math.round(total / 190)), ups = Array.from({ length: r.steps }, (_, i) => Math.round(beats * (i + 1) / (r.steps + 1)));
       for (let i = 0; i < beats && !hurry; i++) {
         pull = 0.3 + 0.7 * i / beats; box.style.setProperty('--shake', `${1 + 5 * i / beats}px`); layer.style.setProperty('--leak', String(0.2 + 0.8 * i / beats));
-        if (ups.includes(i)) { rank++; layer.classList.replace(`r${rank - 1}`, `r${rank}`); burst(22, 330, COLORS[rank]!); sfx.up(rank); buzz(25); box.animate([{ scale: 1.28 }, { scale: 1 }], { duration: 230, easing: 'ease-out' }); }
+        if (ups.includes(i)) { rank++; layer.classList.replace(`r${rank - 1}`, `r${rank}`); burst(22, 330, COLORS[rank]!); sfx.up(rank); buzz(25); box.animate([{ scale: 1.14 }, { scale: 1 }], { duration: 230, easing: 'ease-out' }); }
         else { sfx.beat(i); buzz(8); }
         await wait(total / beats * (1.35 - 0.7 * i / beats));
       }

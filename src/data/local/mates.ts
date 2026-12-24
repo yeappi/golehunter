@@ -25,9 +25,10 @@ interface Plan { at: number; id: string; make: (w: World) => Body[] }
 const strikeAll = (m: Mate): Plan['make'] => w => groupsOf(w, m.id).flatMap(groupId => questOf(w, groupId)?.status === 'active'
   ? Array.from({ length: w.members.find(x => x.groupId === groupId && x.userId === m.id)!.ap }, () => ({ type: 'quest.attack' as const, groupId })) : []);
 
-/** 煽られた仲間は、数分後にだいたい起きて記録する */
+/** 煽られたり応援されたりした仲間は、数分後にだいたい起きて記録する */
 function wakesOf(w: World): (Plan & { mate: string })[] {
-  return w.pokes.flatMap(p => {
+  const calls = [...w.pokes, ...w.messages.flatMap(m => m.to && m.re === undefined ? [{ id: m.id, to: m.to, at: m.at, day: dayKey(m.at) }] : [])];
+  return calls.flatMap(p => {
     const m = MATES.find(x => x.id === p.to), r = seeded(p.id + p.day);
     if (!m || r() > 0.7) return [];
     const at = p.at + 60_000 + r() * 180_000, text = m.meals[Math.floor(r() * m.meals.length)]!;
@@ -64,6 +65,9 @@ function planOf(m: Mate, day: string): Plan[] {
   const nag = (time: number) => { const who = r(), line = Math.floor(r() * POKES.length);
     add(time, w => { const list = w.members.filter(x => groupsOf(w, m.id).includes(x.groupId) && x.userId !== m.id && !isAwake(w.grants, x.userId, day)), to = list[Math.floor(who * list.length)];
       return to ? [{ type: 'member.poke', groupId: to.groupId, to: to.userId, line }] : []; }); };
+  // ガチャを引いて、持っている物を使う。使えない時は断られるだけ
+  add(night + 660_000, () => Array.from({ length: 3 }, () => ({ type: 'gacha.draw' as const })));
+  add(night + 690_000, w => { const groups = groupsOf(w, m.id); return (w.wallets[m.id]?.items ?? []).map((x, i) => ({ type: 'item.use' as const, groupId: groups[i % groups.length]!, itemId: x.id })); });
   nag(at(17, 4)); if (r() < 0.4) nag(at(13.5, 2));   // まだの人を煽る
   return plans;
 }

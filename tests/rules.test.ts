@@ -4,7 +4,8 @@ import { addDays, dayKey, dayStart } from '../src/domain/day';
 import { cardOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
 import { actChance, newQuest, settle } from '../src/domain/quest';
 import { seeded } from '../src/domain/rng';
-import { publicText } from '../src/domain/records';
+import { rollPrize } from '../src/domain/items';
+import { problemOf, publicText } from '../src/domain/records';
 
 const low = () => 0, high = () => 0.999999;
 const all = () => 0, none = () => 1;      // 未達成の割合: all=全部やった none=何もやらない
@@ -66,6 +67,18 @@ describe('タスクカード', () => {
     expect(missedShare(['a', 'b'], '2026-12-24', () => true)).toBe(0);
     expect(missedShare(['a', 'b'], '2026-12-24', () => false)).toBe(1);
   });
+});
+test('ガチャの割合は合計100で、設定どおりに出る', () => {
+  const g = CONFIG.gacha, r = seeded('ガチャ'), n = 40000, got: Record<string, number> = {};
+  expect(g.grades.reduce((a: number, b) => a + b, 0) + g.brk + g.swap + g.seal).toBe(100);
+  for (let i = 0; i < n; i++) { const p = rollPrize(r), k = p.kind === 'seal' || p.grade === null ? p.kind : `g${p.grade}`; got[k] = (got[k] ?? 0) + 100 / n; }
+  for (const [k, want] of Object.entries({ g0: g.grades[0], g1: g.grades[1], g2: g.grades[2], brk: g.brk, swap: g.swap, seal: g.seal })) expect(Math.abs(got[k]! - want)).toBeLessThan(1);
+});
+test('食事は量だけでも、昔の文章だけの記録でも読める', () => {
+  expect(publicText({ kind: 'meal', size: 3, text: '' }, null)).toBe('ふつう（定食くらい）');
+  expect(publicText({ kind: 'meal', size: 6, text: '焼肉' }, null)).toBe('焼肉（食べ放題）');
+  expect(publicText({ kind: 'meal', text: '牛丼' }, null)).toBe('牛丼');
+  expect([problemOf({ kind: 'meal', text: '' }), problemOf({ kind: 'meal', size: 9, text: '' })].every(Boolean)).toBe(true);
 });
 test('仲間向けの文章に実体重は出ない', () => {
   expect(publicText({ kind: 'weight', kg: 71.3 }, -0.3)).toBe('前回から −0.3kg');

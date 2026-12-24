@@ -24,16 +24,18 @@ create table grants (user_id uuid not null references users on delete cascade, d
 
 create table messages (
   id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, user_id uuid references users on delete set null,
-  body text not null check (char_length(body) between 1 and 500), at timestamptz not null default now());
+  body text not null check (char_length(body) between 1 and 500), at timestamptz not null default now(),
+  to_user uuid references users on delete set null, re_record uuid references records on delete set null);   -- メンションした相手、返事をした記録
 create index on messages (group_id, at desc);
 create table reactions (message_id uuid references messages on delete cascade, user_id uuid references users on delete cascade, reaction text not null, primary key (message_id, user_id, reaction));
-create table likes (group_id uuid references groups on delete cascade, record_id uuid references records on delete cascade, user_id uuid references users on delete cascade, primary key (group_id, record_id, user_id));
+create table likes (group_id uuid references groups on delete cascade, record_id uuid references records on delete cascade, user_id uuid references users on delete cascade, day date not null, primary key (group_id, record_id, user_id));
 
 create table quests (
   id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade,
   enemy_id text not null, members int not null check (members > 0), start_day date not null, days int not null check (days > 0),
   max_hp int not null, hp int not null check (hp between 0 and max_hp), status text not null default 'active' check (status in ('active', 'won', 'lost')),
-  ended_day date, processed_days int not null default 0, guard_until int not null default 0, day_cuts int not null default 0);
+  ended_day date, processed_days int not null default 0, guard_until int not null default 0, day_cuts int not null default 0,
+  sleep_day date, whet uuid[] not null default '{}');   -- 眠り薬が効く日、次の攻撃が会心になる人
 create unique index one_active_quest on quests (group_id) where status = 'active';
 create table attacks (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
@@ -65,6 +67,19 @@ create table tallies (
   group_id uuid not null references groups on delete cascade, user_id uuid not null references users on delete cascade,
   damage int not null default 0, hits int not null default 0, best int not null default 0, mvp int not null default 0, lost int not null default 0, guilty int not null default 0, slept int not null default 0,
   kills jsonb not null default '{}', primary key (group_id, user_id));
+-- コインと券、アイテム、シール。本人だけに見える
+create table wallets (user_id uuid primary key references users on delete cascade, coins int not null default 0 check (coins >= 0), tickets int not null default 0 check (tickets >= 0));
+create table items (
+  id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade, kind text not null check (kind in ('stop', 'sleep', 'whet', 'brk', 'swap')),
+  grade int check (grade between 0 and 2), until date not null, check ((grade is null) = (kind in ('brk', 'swap'))));
+create index on items (user_id, until);
+create table seals (user_id uuid references users on delete cascade, enemy_id text not null, count int not null check (count > 0), primary key (user_id, enemy_id));
+-- サブクエスト。coins はもらった額で、まだなら空。みんな用は1日1回だけ
+create table sub_quests (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, day date not null, sub text not null, coins int, primary key (user_id, group_id, day, sub));
+create table team_subs (group_id uuid references groups on delete cascade, day date not null, at timestamptz not null default now(), primary key (group_id, day));
+create table item_uses (
+  id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, user_id uuid references users on delete set null, quest_id uuid not null references quests on delete cascade,
+  kind text not null, grade int, ok boolean not null, at timestamptz not null default now());
 -- 二重送信の検出。同じ id が来たら、保存済みの結果を返す
 create table commands (id uuid primary key, user_id uuid not null references users on delete cascade, result jsonb not null, at timestamptz not null default now());
 
@@ -82,7 +97,7 @@ revoke all on function in_group(uuid), shares_group(uuid), reaches_me(uuid, time
 grant execute on function in_group(uuid), shares_group(uuid), reaches_me(uuid, timestamptz), can_see_record(uuid) to authenticated;
 
 do $$ declare t text; begin
-  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','reports','reads','notices','notice_reads','goals','pokes','tallies','commands'] loop
+  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','reports','reads','notices','notice_reads','goals','pokes','tallies','commands','wallets','items','seals','sub_quests','team_subs','item_uses'] loop
     execute format('alter table golehunter.%I enable row level security', t);
   end loop;
 end $$;
@@ -104,6 +119,12 @@ create policy own on notice_reads for select to authenticated using (user_id = (
 create policy own on goals for select to authenticated using (user_id = (select auth.uid()));
 create policy see on pokes for select to authenticated using (in_group(group_id));
 create policy see on tallies for select to authenticated using (in_group(group_id));
+create policy own on wallets for select to authenticated using (user_id = (select auth.uid()));
+create policy own on items for select to authenticated using (user_id = (select auth.uid()));
+create policy own on seals for select to authenticated using (user_id = (select auth.uid()));
+create policy own on sub_quests for select to authenticated using (user_id = (select auth.uid()));
+create policy see on team_subs for select to authenticated using (in_group(group_id));
+create policy see on item_uses for select to authenticated using (in_group(group_id));
 -- commands には閲覧の許可を作らない（サーバー専用）
 
 grant usage on schema golehunter to authenticated, service_role;

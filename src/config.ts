@@ -31,8 +31,13 @@ export const CONFIG = {
   heal: { heal10: 27, heal20: 54 },   // 1人あたりの回復量
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
+  // サブクエスト。ひとり用は毎日2個でコイン、みんな用は1個で全員にガチャ券
+  subs: { solo: 2, coins: [10, 30] as const, likes: 3, attacks: 3, hitsPerMember: 2.5, mealsPerMember: 2 },
+  // ガチャ。grades は初級・中級・上級。合計100
+  gacha: { cost: 100, grades: [55, 25, 8] as const, brk: 7, swap: 3, seal: 2 },
+  item: { days: 7, rates: [0.05, 0.2, 0.5] as const, mergeFrom: 3 },
   groupSlots: 3,
-  limits: { message: 500, meal: 500, name: 12, groupName: 16, goal: 40, minutes: 1440, kgMin: 20, kgMax: 300 },
+  limits: { message: 500, meal: 500, memo: 60, name: 12, groupName: 16, goal: 40, minutes: 1440, kgMin: 20, kgMax: 300 },
 };
 
 /** 下のタブ。ここの並びがそのまま画面に出る */
@@ -41,7 +46,7 @@ export const TABS = [
   { id: 'stats', name: '戦績' }, { id: 'me', name: 'じぶん' },
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
-/** クエストに並ぶ今日のタスク（減量のテンプレ）。並びがそのまま画面に出る */
+/** 今日のカード（減量のテンプレ）。画面では、食事3枚を1つの枠で順に出す */
 export const TASKS = [
   { id: 'activity', name: '生活の動き' }, { id: 'exercise', name: '追加の運動' }, { id: 'weight', name: '体重' },
   { id: 'meal', name: '食事1回目' }, { id: 'meal2', name: '食事2回目' }, { id: 'meal3', name: '食事3回目' },
@@ -55,10 +60,35 @@ export type PageId = keyof typeof PAGES;
 /** 空腹チェックで例に出す食べ物 */
 export const HUNGER_FOODS = ['ゆで卵', 'かまぼこ', '冷奴', 'アボカド', 'バナナ', '納豆'] as const;
 export const ACTIVITY_LEVELS = ['ほぼ寝てた', '座りが多め', '外出・家事', '立ち仕事・移動多め', '一日中動いた'] as const;
+/** 食事の量。食べたカロリーは自分では当てにくいので、感覚で選ぶ */
+export const MEAL_SIZES = [['ひとくち', 'うまい棒'], ['おやつ', '菓子パン'], ['軽め', 'おにぎり'], ['ふつう', '定食'], ['多め', 'ラーメン'], ['がっつり', '特盛丼'], ['食べ放題', '焼肉']] as const;
+export const NO_MEAL = '食べてない';
 export const EXERCISE_LEVELS = ['軽め', 'ふつう', 'きつめ'] as const;
 /** まだ記録していない仲間を煽る言葉。順番は保存データが参照するので、足す時は後ろに */
 export const POKES = ['起きろ', '敵が笑ってるぞ', '寝てる場合か', '戦犯確定？'] as const;
 export const REACTIONS = ['草', 'えらい', '了解'] as const;
+
+/** 等級のあるアイテム。使うと成功か失敗 */
+export const GRADED = ['stop', 'sleep', 'whet'] as const;
+export const GRADES = ['初級', '中級', '上級'] as const;
+/** done は成功した時の文 */
+export const ITEMS = {
+  stop: { name: '足止めチケット', what: '期限が1日伸びる', done: '期限が1日伸びた！' },
+  sleep: { name: '眠り薬', what: '今夜、敵が動かない', done: '今夜はもう動かない！' },
+  whet: { name: '研ぎ石', what: '次の攻撃が会心', done: '次の一撃が会心！' },
+  brk: { name: '鎧砕き', what: '敵の防御を消す', done: '防御が消えた！' },
+  swap: { name: '敵交換チケット', what: '戦う敵を入れ替える', done: '敵が入れ替わった！' },
+} as const;
+export type ItemKind = keyof typeof ITEMS;
+/** サブクエスト。family が同じものは、同じ日に両方出さない */
+export const SOLO_SUBS = [
+  { id: 'cheer', family: 'mate' }, { id: 'poke', family: 'mate' }, { id: 'like', family: 'like' }, { id: 'reply', family: 'reply' },
+  { id: 'say', family: 'say' }, { id: 'memo', family: 'memo' }, { id: 'attack', family: 'hit' }, { id: 'useup', family: 'hit' },
+] as const;
+export const TEAM_SUBS = ['all', 'hits', 'meals'] as const;
+export type SubId = (typeof SOLO_SUBS)[number]['id'] | (typeof TEAM_SUBS)[number];
+/** 入力欄に先に入れておく言葉。送るだけで済むように */
+export const LINES = { cheer: 'あと少し！一言でOK', reply: 'おつかれ！', say: ['今日は食べすぎない！', '今日はちゃんと動く！', '今日こそ倒す！'] } as const;
 
 export type EnemyAction = 'heal10' | 'heal20' | 'guard' | 'cutDay';
 export interface EnemyDef {
@@ -68,8 +98,8 @@ export interface EnemyDef {
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 300, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 510, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 400, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 190, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 390, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 660, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 520, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 250, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];

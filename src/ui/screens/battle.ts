@@ -1,7 +1,8 @@
 import type { GroupView, ReportView } from '../../app/view.js';
-import { avatar, dayLabel, esc, sword, time } from '../html.js';
+import { avatar, dayLabel, esc, icon, sword, time } from '../html.js';
 
 export const turnText = (r: ReportView) => {
+  if (r.turn?.drugged) return '眠り薬が効いて、敵は動かなかった';
   const t = r.turn, who = esc(r.sleepers), during = who ? `${who}が寝てる間に、` : '';
   switch (t?.action) {
     case 'heal10': case 'heal20': return `${during}敵のHPが${t.amount}回復した`;
@@ -18,7 +19,7 @@ export const battleFrame = `<div class="battle"><div class="stage"><canvas id="s
   <div class="pad"><div class="stock" id="stock"></div>
     <div class="base" id="base">${Array.from({ length: LAMPS }, (_, i) => `<i class="lamp" style="--a:${i * (360 / LAMPS)}deg;--n:${i / LAMPS}"></i>`).join('')}<span class="wave"></span>
       <button id="attack" data-do="attack"><span class="cap"><span id="face"></span></span></button></div>
-    <button id="skip" data-do="skip" hidden>スキップ</button></div>
+    <div class="side"><button id="bag" data-do="bag"><span class="pk">${icon.bag}<em id="bag-n"></em></span>アイテム</button><button id="skip" data-do="skip" hidden>スキップ</button></div></div>
   <div id="team"></div><div id="log"></div></div>`;
 
 export type PadState = 'ready' | 'empty' | 'run' | 'push' | 'next';
@@ -50,7 +51,8 @@ export const alliesHtml = (g: GroupView, open: boolean) => {
 
 export const foeHtml = (g: GroupView, hp: number) => {
   const q = g.quest; if (!q) return '';
-  return `<div class="row"><b>${esc(q.enemyName)}</b><span class="left">${q.status === 'active' ? `あと${q.daysLeft}日` : q.status === 'won' ? '討伐成功' : '討伐失敗'}</span></div>
+  const tags = q.status === 'active' ? [q.guarded && '防御アップ中', q.asleep && '今夜は動かない', q.whetted && '次の一撃が会心'].filter(Boolean) : [];
+  return `${tags.length ? `<div class="tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>` : ''}<div class="row"><b>${esc(q.enemyName)}</b><span class="left">${q.status === 'active' ? `あと${q.daysLeft}日` : q.status === 'won' ? '討伐成功' : '討伐失敗'}</span></div>
     <div class="hp" role="progressbar" aria-label="敵のHP" aria-valuemin="0" aria-valuemax="${q.maxHp}" aria-valuenow="${hp}"><i style="width:${(100 * hp) / q.maxHp}%"></i></div><div class="row"><small>HP ${hp} / ${q.maxHp}</small></div>`;
 };
 

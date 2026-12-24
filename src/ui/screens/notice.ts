@@ -6,6 +6,9 @@ import { turnText } from './battle.js';
 
 const parts = (n: NoticeView): [face: string, title: string, text: string] => {
   if (n.kind === 'poke') return [avatar(n.from), `${esc(n.from.name)}に煽られた`, `「${esc(n.text)}」`];
+  if (n.kind === 'mention') return [avatar(n.from), `${esc(n.from.name)}${n.reply ? 'から返事' : 'が応援してる'}`, esc(n.text)];
+  if (n.kind === 'team') return [`<span class="foe-face gold">${icon.ticket}</span>`, 'みんなのサブクエスト達成', 'ガチャ券を1枚もらった'];
+  if (n.kind === 'expire') return [`<span class="foe-face gold">${icon.bag}</span>`, 'アイテムが今夜で消える', `${esc(n.text)}。使うか、合成しよう`];
   if (n.kind !== 'report') return [`${avatar(n.from)}<i>${n.kind === 'like' ? icon.heart : ''}</i>`, `${esc(n.from.name)}が${n.kind === 'like' ? 'いいね' : `「${esc(n.reaction)}」`}`, esc(n.text)];
   const r = n.report, face = `<span class="foe-face">${spriteSvg(r.enemyId, 2)}</span>`;
   return r.kind === 'day' ? [face, esc(r.enemyName), turnText(r)] : [face, `${esc(r.enemyName)}の${r.kind === 'won' ? '討伐成功' : '討伐失敗'}`, r.kind === 'won' ? 'みんなで倒した' : r.culprits.length ? `戦犯は${r.culprits.map(esc).join('と')}` : '時間切れ。溜めた力は消えた'];
@@ -14,6 +17,6 @@ const parts = (n: NoticeView): [face: string, title: string, text: string] => {
 /** since より後に届いたものを光らせる。押すと、その場所へ移る */
 export const noticeBody = (v: AppView, since: number) => v.notices.length ? `<div class="notices">${byDay(v.notices, n => dayKey(n.at), v.today, n => {
   const [face, title, text] = parts(n);
-  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' ? 'record' : n.kind === 'report' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
+  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' || n.kind === 'mention' && !n.reply || n.kind === 'team' ? 'record' : n.kind === 'report' || n.kind === 'expire' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
     <span class="face">${face}</span><span class="talk"><b>${title}</b><small>${text}</small><small class="where">${esc(n.groupName)}・${time(n.at)}</small></span></button>`;
 })}</div>` : '<div class="empty"><p>まだ何も届いていません。いいねや敵の動きが、ここに届きます。</p></div>';

@@ -11,9 +11,11 @@ export interface Quest {
   processedDays: number;          // 日締め済みの日数
   guardUntil: number;             // この日番号より前は防御アップ
   dayCuts: number;
+  sleepDay?: string;              // 眠り薬が効いている日。その日の締めでは動かない
+  whet?: string[];                // 次の攻撃が会心になる人
 }
 export interface AttackResult { tier: number; hits: number[]; total: number; guarded: boolean }
-export interface EnemyTurn { day: string; action: EnemyAction | null; amount: number }
+export interface EnemyTurn { day: string; action: EnemyAction | null; amount: number; drugged?: boolean }   // drugged: 眠り薬で動かなかった
 
 export const enemyOf = (q: Pick<Quest, 'enemyId'>): EnemyDef => ENEMIES.find(e => e.id === q.enemyId)!;
 
@@ -30,10 +32,16 @@ export const isGuarded = (q: Quest, today: string) => diffDays(q.startDay, today
 /** 敵が動く確率。やらなかったカードの敵ptが多いほど上がる */
 export const actChance = (missed: number) => CONFIG.enemyActChance.find(r => missed <= r.upTo)!.chance;
 
-export function attack(q: Quest, today: string, rng: Rng): { quest: Quest; result: AttackResult } {
+/** 敵を入れ替える。減らしたHPの割合と残り日数はそのまま */
+export function swapEnemy(q: Quest, rng: Rng): Quest {
+  const enemy = pickWeighted(rng, ENEMIES.filter(e => e.id !== q.enemyId), e => e.appear), maxHp = enemy.hp * q.members;
+  return { ...q, enemyId: enemy.id, maxHp, hp: Math.max(1, Math.round(maxHp * q.hp / q.maxHp)), guardUntil: 0 };
+}
+
+export function attack(q: Quest, today: string, rng: Rng, critical = false): { quest: Quest; result: AttackResult } {
   if (q.status !== 'active') throw new Error('quest is not active');
   const tiers = CONFIG.damageTiers;
-  const tier = tiers.indexOf(pickWeighted(rng, tiers, t => t.weight));
+  const tier = critical ? tiers.length - 1 : tiers.indexOf(pickWeighted(rng, tiers, t => t.weight));
   const guarded = isGuarded(q, today);
   const raw = between(rng, tiers[tier]!.min, tiers[tier]!.max);
   const total = Math.max(1, Math.round(raw * (guarded ? CONFIG.guard.damageRate : 1)));
@@ -57,7 +65,8 @@ export function settle(q: Quest, today: string, rng: Rng, missedOn: (day: string
     next.processedDays = index + 1;
     if (index + 1 >= next.days) { next.status = 'lost'; next.endedDay = addDays(day, 1); break; }
     let action: EnemyAction | null = null, amount = 0;
-    if (rng() < actChance(missedOn(day))) {
+    const drugged = next.sleepDay === day;
+    if (!drugged && rng() < actChance(missedOn(day))) {
       const weights = enemyOf(next).actions;
       const canCut = next.dayCuts < CONFIG.maxDayCutsPerQuest && next.days - (index + 1) >= 2;
       const choices = (Object.keys(weights) as EnemyAction[]).filter(a => weights[a] > 0 && (a !== 'cutDay' || canCut));
@@ -69,7 +78,7 @@ export function settle(q: Quest, today: string, rng: Rng, missedOn: (day: string
       if (action === 'guard') { next.guardUntil = index + 1 + CONFIG.guard.days; amount = CONFIG.guard.days; }
       if (action === 'cutDay') { next.days -= 1; next.dayCuts += 1; amount = 1; }
     }
-    turns.push({ day, action, amount });
+    turns.push({ day, action, amount, ...(drugged ? { drugged } : {}) });
   }
   return { quest: next, turns };
 }
