@@ -31,7 +31,10 @@ export const TABS = [
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
 /** グループごとに未読を数える画面 */
-export type ReadId = 'battle' | 'chat';
+export type ReadId = 'battle' | 'chat' | 'log';
+/** チームの入口から開く全画面 */
+export const PAGES = { talk: 'トーク', log: 'みんなの記録', members: 'メンバー', history: 'これまでの戦い' } as const;
+export type PageId = keyof typeof PAGES;
 
 /** 空腹チェックで例に出す食べ物 */
 export const HUNGER_FOODS = ['ゆで卵', 'かまぼこ', '冷奴', 'アボカド', 'バナナ', '納豆'] as const;

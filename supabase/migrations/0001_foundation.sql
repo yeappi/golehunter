@@ -45,7 +45,7 @@ create table reports (
   day date not null, at timestamptz not null default now(), kind text not null check (kind in ('day', 'won', 'lost')), turn jsonb, damage jsonb not null, mvp uuid[] not null,
   asleep uuid[] not null default '{}', slept jsonb, culprit uuid[] not null default '{}',   -- 記録しなかった人、その日数、戦犯
   unique (quest_id, kind, day));                      -- 同じ日を二度締めない
-create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, tab text check (tab in ('battle', 'chat')), at timestamptz not null, primary key (user_id, group_id, tab));
+create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, tab text check (tab in ('battle', 'chat', 'log')), at timestamptz not null, primary key (user_id, group_id, tab));
 -- 本人だけに届くお知らせ（いいね・リアクション）。敵の行動と決着は reports から出す
 create table notices (
   id uuid primary key default gen_random_uuid(), to_user uuid not null references users on delete cascade, from_user uuid not null references users on delete cascade,

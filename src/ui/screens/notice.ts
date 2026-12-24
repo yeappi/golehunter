@@ -14,6 +14,6 @@ const parts = (n: NoticeView): [face: string, title: string, text: string] => {
 /** since より後に届いたものを光らせる。押すと、その場所へ移る */
 export const noticeBody = (v: AppView, since: number) => v.notices.length ? `<div class="notices">${byDay(v.notices, n => dayKey(n.at), v.today, n => {
   const [face, title, text] = parts(n);
-  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' ? 'record' : 'enter'}" data-value="${n.kind === 'report' ? 'battle' : 'chat'}" data-id="${n.groupId}">
+  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' ? 'record' : n.kind === 'report' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
     <span class="face">${face}</span><span class="talk"><b>${title}</b><small>${text}</small><small class="where">${esc(n.groupName)}・${time(n.at)}</small></span></button>`;
 })}</div>` : '<div class="empty"><p>まだ何も届いていません。いいねや敵の動きが、ここに届きます。</p></div>';

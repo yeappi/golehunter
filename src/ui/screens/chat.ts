@@ -9,11 +9,14 @@ import { spriteSvg } from '../sprites.js';
 type Line = { at: number } & ({ msg: Message } | { rec: FeedItem } | { raid: Raid } | { end: ReportView } | { poke: PokeView });
 const GONE = { name: '退出した人', color: '#5a4a48' };
 
-/** 会話の中に、仲間の記録・攻撃・決着も流す。会話より小さく出して、埋もれさせない */
-export function chatBody(g: GroupView, me: string, today: string, openId: string | null): string {
+/** all が false なら記録と攻撃だけを、新しい順に出す（みんなの記録）。
+ *  会話の中に、仲間の記録・攻撃・決着も流す。会話より小さく出して、埋もれさせない */
+export function chatBody(g: GroupView, me: string, today: string, openId: string | null, all = true): string {
   const who = (id: string) => g.members.find(x => x.id === id) ?? { id, ...GONE };
-  const lines: Line[] = [...g.messages.map(msg => ({ at: msg.at, msg })), ...g.feed.map(rec => ({ at: rec.at, rec })), ...g.raids.map(raid => ({ at: raid.at, raid })), ...g.pokes.map(poke => ({ at: poke.at, poke })),
-    ...g.reports.filter(r => r.kind !== 'day').map(end => ({ at: end.at, end }))].sort((a, b) => a.at - b.at);
+  const lines: Line[] = [...g.feed.map(rec => ({ at: rec.at, rec })), ...g.raids.map(raid => ({ at: raid.at, raid }))];
+  if (all) lines.push(...g.messages.map(msg => ({ at: msg.at, msg })), ...g.pokes.map(poke => ({ at: poke.at, poke })),
+    ...g.reports.filter(r => r.kind !== 'day').map(end => ({ at: end.at, end })));
+  lines.sort((a, b) => all ? a.at - b.at : b.at - a.at);
   if (!lines.length) return `<div class="empty"><p>まだ何もありません。記録すると、ここに流れます。</p></div>`;
 
   const act = (userId: string, at: number, tag: string, text: string, end: string, cls = '', does = '') => { const u = who(userId);
@@ -27,7 +30,7 @@ export function chatBody(g: GroupView, me: string, today: string, openId: string
       <button class="text" data-do="open" data-id="${m.id}" aria-label="${esc(m.text)}（押すとリアクション）">${esc(m.text)}</button>
       ${chips || picker ? `<div class="reacts">${chips}${picker}</div>` : ''}</div></article>`;
   };
-  return `<div class="messages">${byDay(lines, l => dayKey(l.at), today, (l, prev) => {
+  return `<div class="messages ${all ? '' : 'log'}">${byDay(lines, l => dayKey(l.at), today, (l, prev) => {
     if ('msg' in l) return message(l.msg, prev && 'msg' in prev ? prev.msg : null);
     if ('raid' in l) return act(l.raid.userId, l.at, '攻撃', `${esc(l.raid.enemyName)}に${l.raid.count > 1 ? `${l.raid.count}回で` : ''}<b>${l.raid.total}</b>ダメージ`, '', 'raid');
     if ('poke' in l) return act(l.poke.from, l.at, '煽り', `${esc(who(l.poke.to).name)}へ「${esc(l.poke.text)}」`, '', 'poke');

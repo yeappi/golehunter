@@ -1,5 +1,5 @@
 import type { AppView, GroupView } from '../../app/view.js';
-import { CONFIG, TABS, type TabId } from '../../config.js';
+import { CONFIG, PAGES, TABS, type PageId, type TabId } from '../../config.js';
 import { avatar, esc, icon } from '../html.js';
 import { spriteSvg } from '../sprites.js';
 
@@ -15,15 +15,18 @@ export const navHtml = (v: AppView, tab: TabId) => TABS.map(t => {
 
 /** チャットの左端。一番上は自分だけの通知、その下にグループ */
 export const railHtml = (v: AppView, room: string | null) => `<button data-do="enter" data-value="chat" aria-label="自分への通知" ${room ? '' : 'aria-current="true"'}><span>${icon.bell}</span>${badge(room ? v.noticeUnread : 0)}</button><hr>
-  ${v.groups.map(g => `<button data-do="enter" data-value="chat" data-id="${g.id}" aria-label="${esc(g.name)}" ${g.id === room ? 'aria-current="true"' : ''}><span>${esc([...g.name][0]!)}</span>${g.id === room ? '' : badge(g.unread.chat, g.unread.moved)}</button>`).join('')}
+  ${v.groups.map(g => `<button data-do="enter" data-value="chat" data-id="${g.id}" aria-label="${esc(g.name)}" ${g.id === room ? 'aria-current="true"' : ''}><span>${esc([...g.name][0]!)}</span>${badge(g.unread.chat, g.unread.moved)}</button>`).join('')}
   ${v.groups.length < CONFIG.groupSlots ? `<button class="add" data-do="new-group" aria-label="グループを作る"><span>${icon.plus}</span></button>` : ''}`;
 
 const NOTE: Partial<Record<TabId, string>> = { chat: 'じぶんだけに届く', record: '1回で全グループに届く', me: 'ここの数字はじぶんだけに見える' };
 export function headHtml(tab: TabId, g: GroupView | null): string {
-  if (g && tab === 'battle') return `<button class="back" data-do="back" aria-label="一覧に戻る">${icon.back}</button><h1>${esc(g.name)}</h1>`;
+  if (g && tab === 'battle') return `<button class="back" data-do="back" aria-label="戻る">${icon.back}</button><h1>${esc(g.name)}</h1>`;
   if (g) return `<h1>${esc(g.name)}</h1><small>今日うごいた ${g.members.filter(m => m.active).length} / ${g.members.length}人</small>`;
   return `<h1>${tab === 'chat' ? '通知' : TABS.find(t => t.id === tab)!.name}</h1>${NOTE[tab] ? `<small>${NOTE[tab]}</small>` : ''}`;
 }
+
+/** 全画面の上。トークはチーム名だけ、ほかは何の画面かも出す */
+export const pageHeadHtml = (page: PageId, g: GroupView) => `<button class="back" data-do="close-page" aria-label="チームの入口に戻る">${icon.back}</button><h1>${page === 'talk' ? esc(g.name) : PAGES[page]}</h1>${page === 'talk' ? '' : `<small>${esc(g.name)}</small>`}`;
 
 /** まだ記録していない人。押すと煽れる。じぶんなら記録へ */
 export function sleepersHtml(g: GroupView, me: string): string {

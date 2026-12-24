@@ -9,7 +9,8 @@ export interface FeedItem { id: string; userId: string; at: number; kind: Record
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
 /** 続けて行った攻撃をまとめたもの */
 export interface Raid { questId: string; enemyName: string; userId: string; at: number; day: string; count: number; total: number }
-export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number }
+export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number;
+  damageAll: number; mvp: number; guilty: number }   // このグループでの通算
 export interface QuestView {
   id: string; enemyId: string; enemyName: string; hp: number; maxHp: number; status: 'active' | 'won' | 'lost';
   daysLeft: number; guarded: boolean; menace: boolean; stars: number;
@@ -18,7 +19,7 @@ export interface ReportView extends Report { enemyId: string; enemyName: string;
 export interface GroupView {
   id: string; name: string; members: MemberView[]; messages: Message[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[];
   quest: QuestView | null; attacks: Attack[]; reports: ReportView[];
-  unread: Record<ReadId, number> & { moved: boolean };   // moved: 会話以外に、新しい記録がある
+  unread: Record<'battle' | 'chat', number> & { moved: boolean };   // moved: 会話以外に、新しい記録がある
   battleReadAt: number;
 }
 export type NoticeView = { id: string; at: number; groupId: string; groupName: string } & (
@@ -74,12 +75,13 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     return {
       id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName),
       pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
-      members: ids.map(m => ({ ...userOf(m.userId), ap: m.ap,
-        active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) })),
+      members: ids.map(m => { const t = w.tallies.find(x => x.groupId === g.id && x.userId === m.userId);
+        return { ...userOf(m.userId), ap: m.ap, damageAll: t?.damage ?? 0, mvp: t?.mvp ?? 0, guilty: t?.guilty ?? 0,
+        active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) }; }),
       quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status, stars: enemyOf(q).stars,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
         menace: q.status === 'active' && actChance(q.usedByDay[today] ?? 0, q.members) >= 0.5 },
-      unread: { chat: fresh(messages, 'chat'), moved: fresh(feed, 'chat') > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },
+      unread: { chat: fresh(messages, 'chat'), moved: Math.min(fresh(feed, 'chat'), fresh(feed, 'log')) > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },
     };
   });
 
