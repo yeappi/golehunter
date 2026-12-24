@@ -1,5 +1,7 @@
 // 仮の仲間。本物の人ではない。本物のグループにつながったら、このファイルごと消す
 import type { Command } from '../../app/commands.js';
+import { POKES } from '../../config.js';
+import { isAwake } from '../../domain/points.js';
 import { Rejected } from '../../app/commands.js';
 import { apply, groupsOf, questOf, type World } from '../../app/world.js';
 import { addDays, dayKey, dayStart } from '../../domain/day.js';
@@ -25,6 +27,20 @@ function seeded(text: string): Rng {
 type Body = Command extends infer C ? C extends { id: string } ? Omit<C, 'id'> : never : never;
 interface Plan { at: number; id: string; make: (w: World) => Body[] }
 
+const strikeAll = (m: Mate): Plan['make'] => w => groupsOf(w, m.id).flatMap(groupId => questOf(w, groupId)?.status === 'active'
+  ? Array.from({ length: w.members.find(x => x.groupId === groupId && x.userId === m.id)!.ap }, () => ({ type: 'quest.attack' as const, groupId })) : []);
+
+/** 煽られた仲間は、数分後にだいたい起きて記録する */
+function wakesOf(w: World): (Plan & { mate: string })[] {
+  return w.pokes.flatMap(p => {
+    const m = MATES.find(x => x.id === p.to), r = seeded(p.id + p.day);
+    if (!m || r() > 0.7) return [];
+    const at = p.at + 60_000 + r() * 180_000, text = m.meals[Math.floor(r() * m.meals.length)]!;
+    return [{ mate: m.id, at, id: `wake:${p.id}`, make: (x: World) => isAwake(x.grants, m.id, dayKey(at)) ? [] : [{ type: 'record.add' as const, input: { kind: 'meal' as const, text } }] },
+      { mate: m.id, at: at + 60_000, id: `wake2:${p.id}`, make: strikeAll(m) }];
+  });
+}
+
 /** その日の行動予定。同じ人・同じ日なら必ず同じになる */
 function planOf(m: Mate, day: string): Plan[] {
   const r = seeded(m.id + day), start = dayStart(day);
@@ -42,19 +58,22 @@ function planOf(m: Mate, day: string): Plan[] {
     const other = w.records.filter(x => x.shared && x.userId !== m.id && x.day === day).at(-1);
     return other ? [{ type: 'like.toggle', recordId: other.id }] : [];   // 同じグループでなければ断られる
   });
-  const strike: Plan['make'] = w => groupsOf(w, m.id).flatMap(groupId => questOf(w, groupId)?.status === 'active'
-    ? Array.from({ length: w.members.find(x => x.groupId === groupId && x.userId === m.id)!.ap }, () => ({ type: 'quest.attack' as const, groupId })) : []);
+  const strike = strikeAll(m);
   add(lunch + 600_000, strike);
   add(night + 600_000, strike);
   if (r() < 0.6) add(night + 900_000, w => {   // 誰かの発言にリアクション
     const said = w.messages.filter(x => x.userId !== m.id && dayKey(x.at) === day && groupsOf(w, m.id).includes(x.groupId)).at(-1);
     return said && !said.reactions['えらい']?.includes(m.id) ? [{ type: 'message.react', messageId: said.id, reaction: 'えらい' }] : [];
   });
+  const nag = (time: number) => { const who = r(), line = Math.floor(r() * POKES.length);
+    add(time, w => { const list = w.members.filter(x => groupsOf(w, m.id).includes(x.groupId) && x.userId !== m.id && !isAwake(w.grants, x.userId, day)), to = list[Math.floor(who * list.length)];
+      return to ? [{ type: 'member.poke', groupId: to.groupId, to: to.userId, line }] : []; }); };
+  nag(at(17, 4)); if (r() < 0.4) nag(at(13.5, 2));   // まだの人を煽る
   return plans;
 }
 
 export function runMates(w: World, from: number, to: number, rng: Rng) {
-  const plans: (Plan & { mate: string })[] = [];
+  const plans: (Plan & { mate: string })[] = wakesOf(w).filter(p => p.at > from && p.at <= to);
   for (let day = dayKey(from); day <= dayKey(to); day = addDays(day, 1))
     for (const m of MATES) if (w.users.some(u => u.id === m.id)) plans.push(...planOf(m, day).filter(p => p.at > from && p.at <= to).map(p => ({ ...p, mate: m.id })));
   for (const p of plans.sort((a, b) => a.at - b.at)) p.make(w).forEach((body, i) => {

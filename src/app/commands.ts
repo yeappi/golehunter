@@ -13,6 +13,7 @@ export type Command = { id: string } & (
   | { type: 'message.send'; groupId: string; text: string }
   | { type: 'message.react'; messageId: string; reaction: string }
   | { type: 'like.toggle'; recordId: string }
+  | { type: 'member.poke'; groupId: string; to: string; line: number }
   | { type: 'quest.attack'; groupId: string }
   | { type: 'quest.next'; groupId: string }
   | { type: 'tab.read'; groupId: string; tab: ReadId }

@@ -1,6 +1,6 @@
-import { CONFIG, REACTIONS } from '../config.js';
+import { CONFIG, POKES, REACTIONS } from '../config.js';
 import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
-import { grantKey, type ApSource } from '../domain/points.js';
+import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { attack, newQuest, settle, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
 import type { Rng } from '../domain/rng.js';
@@ -21,27 +21,32 @@ export interface Notice { id: string; to: string; from: string; at: number; grou
 /** 本人だけが見る目標。from は決めた時の体重 */
 export interface Goal { kg: number | null; text: string; from: number | null }
 /** 1人×1グループの通算成績。攻撃の明細は古いものから消すので、合計は別に持つ */
-export interface Tally { groupId: string; userId: string; damage: number; hits: number; best: number; mvp: number; lost: number; kills: Record<string, number> }
+export interface Tally { groupId: string; userId: string; damage: number; hits: number; best: number; mvp: number; lost: number; guilty: number; slept: number; kills: Record<string, number> }
 export interface Attack extends AttackResult { id: string; questId: string; groupId: string; userId: string; day: string; at: number }
 export interface Report {
   id: string; groupId: string; questId: string; at: number; day: string;
   kind: 'day' | 'won' | 'lost';
   turn: EnemyTurn | null;
   damage: Record<string, number>; mvp: string[];
+  asleep: string[];                // その日に記録しなかった人
+  slept?: Record<string, number>;  // 負けた時だけ。この戦いで記録しなかった日数
+  culprit: string[];               // 戦犯。サボった日数が最多の人。全員が毎日記録していれば空
 }
+/** 煽り。line は config の POKES の番号 */
+export interface Poke { id: string; groupId: string; from: string; to: string; line: number; at: number; day: string }
 export interface World {
   version: 2; nextId: number; advancedAt: number;
   users: User[]; groups: Group[]; members: Member[];
   records: StoredRecord[]; grants: string[];
   messages: Message[]; likes: Like[];
   quests: Quest[]; attacks: Attack[]; reports: Report[];
-  notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
+  pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
   reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
   done: { id: string; result: Result }[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], messages: [], likes: [], quests: [], attacks: [], reports: [], notices: [], goals: {}, tallies: [], reads: {}, done: [] });
+  records: [], grants: [], messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, done: [] });
 
 const newId = (w: World, prefix: string) => `${prefix}${w.nextId++}`;
 export const groupsOf = (w: World, userId: string) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
@@ -78,7 +83,7 @@ function damageBy(w: World, questId: string, day: string | null) {
 }
 function tallyOf(w: World, groupId: string, userId: string): Tally {
   let t = w.tallies.find(x => x.groupId === groupId && x.userId === userId);
-  if (!t) w.tallies.push(t = { groupId, userId, damage: 0, hits: 0, best: 0, mvp: 0, lost: 0, kills: {} });
+  if (!t) w.tallies.push(t = { groupId, userId, damage: 0, hits: 0, best: 0, mvp: 0, lost: 0, guilty: 0, slept: 0, kills: {} });
   return t;
 }
 function countAttack(w: World, a: Attack) {
@@ -86,6 +91,8 @@ function countAttack(w: World, a: Attack) {
   t.damage += a.total; t.hits++; t.best = Math.max(t.best, a.total);
 }
 function countResult(w: World, r: Report) {
+  for (const id of r.asleep) tallyOf(w, r.groupId, id).slept++;
+  for (const id of r.culprit) tallyOf(w, r.groupId, id).guilty++;
   const enemy = w.quests.find(q => q.id === r.questId)?.enemyId;
   if (r.kind === 'day' || !enemy) return;
   for (const m of w.members) if (m.groupId === r.groupId) {
@@ -97,12 +104,21 @@ function countResult(w: World, r: Report) {
 }
 /** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
 export function upgrade(w: World): World {
-  w.notices ??= []; w.goals ??= {};
+  w.notices ??= []; w.goals ??= {}; w.pokes ??= [];
+  for (const r of w.reports) { r.asleep ??= []; r.culprit ??= []; }
   if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
+  for (const t of w.tallies) { t.guilty ??= 0; t.slept ??= 0; }
   return w;
 }
 function report(w: World, q: Quest, kind: Report['kind'], day: string, at: number, turn: EnemyTurn | null) {
-  const r: Report = { id: newId(w, 'r'), groupId: q.groupId, questId: q.id, at, day, kind, turn, ...damageBy(w, q.id, kind === 'day' ? day : null) };
+  const r: Report = { id: newId(w, 'r'), groupId: q.groupId, questId: q.id, at, day, kind, turn, ...damageBy(w, q.id, kind === 'day' ? day : null),
+    asleep: kind === 'won' ? [] : w.members.filter(m => m.groupId === q.groupId && m.joinedAt < at && !isAwake(w.grants, m.userId, day)).map(m => m.userId), culprit: [] };
+  if (kind === 'lost') {             // 運で変わるダメージではなく、記録しなかった日数で決める
+    const slept: Record<string, number> = {};
+    for (const x of [...w.reports.filter(x => x.questId === q.id && x.kind === 'day'), r]) for (const id of x.asleep) slept[id] = (slept[id] ?? 0) + 1;
+    const most = Math.max(0, ...Object.values(slept));
+    r.slept = slept; r.culprit = Object.keys(slept).filter(id => slept[id] === most);
+  }
   w.reports.push(r); countResult(w, r);
 }
 
@@ -134,7 +150,7 @@ function trim(w: World, today: string) {
   w.grants = w.grants.filter(k => diffDays(k.split(':')[1]!, today) <= 2);
   const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
   w.attacks = w.attacks.filter(a => keep.has(a.questId));
-  w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300);
+  w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300); w.pokes = w.pokes.slice(-300);
 }
 
 /** 1つの操作を実行する。失敗したら例外で、呼び出し側は変更前の状態を使い続ける */
@@ -226,6 +242,14 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       w.likes.push(...groups.map(groupId => ({ groupId, recordId: r.id, userId: actor })));
       w.notices.push({ id: newId(w, 'n'), to: r.userId, from: actor, at: now, groupId: groups[0]!, about: { recordId: r.id } });
       return { type: 'ap', gained: grant(w, actor, day, 'like') };
+    }
+    case 'member.poke': {              // 記録した瞬間から、もう煽れない
+      memberOf(w, cmd.groupId, actor);
+      if (cmd.to === actor || !POKES[cmd.line] || memberOf(w, cmd.groupId, cmd.to).joinedAt > now) throw new Rejected('それは送れません');
+      if (isAwake(w.grants, cmd.to, day)) throw new Rejected('もう起きてる');
+      if (w.pokes.some(p => p.groupId === cmd.groupId && p.from === actor && p.to === cmd.to && p.day === day && p.line === cmd.line)) throw new Rejected('それは今日もう言った');
+      w.pokes.push({ id: newId(w, 'k'), groupId: cmd.groupId, from: actor, to: cmd.to, line: cmd.line, at: now, day });
+      return done;
     }
     case 'quest.attack': {
       const m = memberOf(w, cmd.groupId, actor), q = questOf(w, cmd.groupId);

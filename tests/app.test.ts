@@ -69,6 +69,37 @@ describe('仲間の動きと通知', () => {
   });
 });
 
+describe('まだの人を吊るす', () => {
+  const poke = (to: string, line = 0) => ({ type: 'member.poke', groupId: 'g1', to, line });
+  test('煽りは相手の通知と会話に届く。記録した瞬間に解除され、もう煽れない', () => {
+    run('a', poke('b')); expect(() => run('a', poke('b'))).toThrow(); run('a', poke('b', 1));
+    expect(viewFor(w, 'b', NOW).notices).toMatchObject([{ kind: 'poke', from: { id: 'a' } }, { kind: 'poke' }]);
+    expect(viewFor(w, 'a', NOW)).toMatchObject({ notices: [], groups: [{ pokes: [{ to: 'b' }, { to: 'b' }] }, {}] });
+    run('b', meal());
+    expect(viewFor(w, 'a', NOW).groups[0]).toMatchObject({ members: [{ active: false }, { active: true }], feed: [{ woke: true }] });
+    expect(() => run('a', poke('b', 2))).toThrow();
+  });
+  test('自分・別グループの人・知らない言葉は煽れない。いいねだけでは起きたことにならない', () => {
+    for (const bad of [poke('a'), poke('c'), poke('b', 99)]) expect(() => run('a', bad)).toThrow();
+    run('b', meal()); run('a', { type: 'like.toggle', recordId: w.records[0]!.id });
+    expect(viewFor(w, 'a', NOW).groups[0]!.members[0]!.active).toBe(false);
+  });
+  test('戦犯はダメージではなく、サボった日数で決まる。途中参加の人は参加前を数えない', () => {
+    w.quests[0]!.days = 3; w.members.push({ groupId: 'g1', userId: 'c', ap: 0, joinedAt: NOW + 2 * DAY_MS });
+    run('a', meal()); run('a', meal(), NOW + DAY_MS); run('b', meal());
+    advance(w, NOW + DAY_MS, high); advance(w, NOW + 2 * DAY_MS, high); advance(w, NOW + 3 * DAY_MS, high);
+    const lost = w.reports.find(r => r.kind === 'lost' && r.groupId === 'g1')!;
+    expect(lost).toMatchObject({ slept: { a: 1, b: 2, c: 1 }, culprit: ['b'] });
+    expect(viewFor(w, 'b', NOW + 3 * DAY_MS).career).toMatchObject({ guilty: 1, slept: 2 });
+    expect(viewFor(w, 'a', NOW + 3 * DAY_MS).career.groups[0]!.worst).toBe('b 1回');
+  });
+  test('全員が毎日記録して負けたら、戦犯なし', () => {
+    for (let d = 0; d < w.quests[0]!.days; d++) { advance(w, NOW + d * DAY_MS, high); run('a', meal(), NOW + d * DAY_MS); run('b', meal(), NOW + d * DAY_MS); }
+    advance(w, NOW + w.quests[0]!.days * DAY_MS, high);
+    expect(w.reports.find(r => r.kind === 'lost' && r.groupId === 'g1')).toMatchObject({ culprit: [], slept: {} });
+  });
+});
+
 describe('戦績と目標', () => {
   test('通算は、古い攻撃の明細が消えても減らない', () => {
     run('a', meal()); w.quests[0]!.hp = 1; run('a', { type: 'quest.attack', groupId: 'g1' });
@@ -83,7 +114,7 @@ describe('戦績と目標', () => {
   test('前の版の保存データも開けて、残っている明細から通算を数える', () => {
     run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
     const now = viewFor(w, 'a', NOW).career, old = structuredClone(w) as any;
-    delete old.tallies; delete old.notices; delete old.goals;
+    delete old.tallies; delete old.notices; delete old.goals; delete old.pokes;
     expect(viewFor(upgrade(old), 'a', NOW).career).toEqual(now);
   });
   test('目標は本人だけに見える。おかしな体重は断る', () => {

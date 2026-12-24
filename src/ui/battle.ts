@@ -5,7 +5,7 @@ import { drawSprite, spriteHeight } from './sprites.js';
 const AURA = ['#e8ecff', '#4fa8ff', '#52e08a', '#ff5a6a', 'rainbow'];
 const W = 320, H = 200, GROUND = 164;
 const SPOTS = [[104, 0], [66, -8], [30, 2], [80, 18]] as const;
-export interface Fighter { id: string; color: string }
+export interface Fighter { id: string; color: string; active: boolean }
 
 export class Stage {
   private ctx: CanvasRenderingContext2D;
@@ -57,7 +57,8 @@ export class Stage {
     this.backdrop(c);
     const bob = (n: number) => (Math.floor((this.t + n * 9) / 24) % 2) * 2;
 
-    this.fighters.slice(0, SPOTS.length).map((f, i) => ({ f, i })).sort((a, b) => SPOTS[a.i]![1] - SPOTS[b.i]![1]).forEach(({ f, i }) => {
+    const shown = this.fighters.slice(0, SPOTS.length), lying = shown.filter(f => !f.active && f.id !== this.actor);
+    shown.map((f, i) => ({ f, i })).filter(({ f }) => !lying.includes(f)).sort((a, b) => SPOTS[a.i]![1] - SPOTS[b.i]![1]).forEach(({ f, i }) => {
       const [sx, sy] = SPOTS[i]!, x = f.id === this.actor ? sx + (160 - sx) * this.lunge : sx;
       if (f.id === this.actor && this.aura !== null) {
         c.fillStyle = this.color(this.aura); c.globalAlpha = 0.7;
@@ -65,6 +66,13 @@ export class Stage {
         c.globalAlpha = 1;
       }
       drawSprite(c, 'hero', x, GROUND + sy - 42 + bob(i), 3, false, f.color);
+    });
+    lying.forEach((f, i) => {                                          // まだ記録していない人は、手前で寝転がる
+      const x = 12 + i * 50, y = 204;
+      c.save(); c.translate(x, y); c.rotate(-Math.PI / 2); drawSprite(c, 'hero', 0, 0, 3, false, f.color); c.restore();
+      const drift = (this.t + i * 40) % 120;
+      c.fillStyle = '#fff'; c.globalAlpha = 1 - drift / 140; c.textAlign = 'left'; c.font = '900 17px "Zen Maru Gothic", sans-serif';
+      c.fillText('z', x - 2 + drift / 10, y - 36 - drift / 6); c.globalAlpha = 1;
     });
 
     const ey = GROUND + 4 - spriteHeight(this.enemy) * 6;

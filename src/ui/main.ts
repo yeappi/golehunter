@@ -1,6 +1,6 @@
 import type { Command, Result } from '../app/commands.js';
 import type { AppView } from '../app/view.js';
-import { CONFIG, HUNGER_FOODS, type TabId } from '../config.js';
+import { CONFIG, HUNGER_FOODS, POKES, type TabId } from '../config.js';
 import type { RecordInput } from '../domain/records.js';
 import { LocalBackend } from '../data/local/backend.js';
 import type { Backend, TestTools } from '../data/backend.js';
@@ -13,7 +13,7 @@ import { activityHtml, mealLabel, moreHtml, powerHtml, recordFrame, type Tray } 
 import { questList } from './screens/lists.js';
 import { noticeBody } from './screens/notice.js';
 import { statsBody } from './screens/stats.js';
-import { headHtml, navHtml, railHtml, stripHtml } from './screens/shell.js';
+import { headHtml, navHtml, railHtml, sleepersHtml, stripHtml } from './screens/shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const backend: Backend & TestTools = new LocalBackend(storage);
@@ -69,7 +69,7 @@ function render(toEnd = false) {
   put($('head'), headHtml(tab, g));
   put($('nav'), navHtml(view, tab));
   $('rail').hidden = tab !== 'chat'; if (tab === 'chat') put($('rail'), railHtml(view, room));
-  put($('strip'), talking ? stripHtml(talking) : '');
+  put($('strip'), talking ? stripHtml(talking) + sleepersHtml(talking, view.me.id) : '');
   if (moved) { painted.delete($('dock')); put($('dock'), talking ? chatDock(draft(`message:${room}`)) : ''); }
   if (!fighting) { stage?.stop(); stage = null; }
 
@@ -211,6 +211,11 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   open: (_, id) => { openId = openId === id ? null : id; render(); },
   react: async (reaction, messageId) => { await send({ type: 'message.react', messageId, reaction }); openId = null; render(); },
   like: async (_, recordId) => { const r = await send({ type: 'like.toggle', recordId }); render(); if (r?.type === 'ap' && r.gained) toast(`${sword(r.gained, '+')} いいねの分`); },
+  poke: (_, to) => {
+    const g = group(), said = g.pokes.filter(p => p.today && p.from === view.me.id && p.to === to).map(p => p.line);
+    modal(`<h2>${esc(g.members.find(m => m.id === to)!.name)}を煽る</h2><div class="pokes">${POKES.map((t, i) => `<button data-do="poke-send" data-id="${to}" data-value="${i}" ${said.includes(i) ? 'disabled' : ''}>${t}</button>`).join('')}</div><p class="hint">相手の通知に届いて、会話にも流れます。</p><button data-do="close">やめる</button>`);
+  },
+  'poke-send': async (line, to) => { closeModal(); if (room && await send({ type: 'member.poke', groupId: room, to, line: Number(line) })) render(true); },
   tray: v => { tray = tray === v ? null : v as Tray; render(); },
   activity: v => record({ kind: 'activity', level: Number(v) }),
   level: v => { level = Number(v); render(); },

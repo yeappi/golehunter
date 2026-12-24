@@ -5,14 +5,15 @@ import { spriteSvg } from '../sprites.js';
 import { turnText } from './battle.js';
 
 const parts = (n: NoticeView): [face: string, title: string, text: string] => {
+  if (n.kind === 'poke') return [avatar(n.from), `${esc(n.from.name)}に煽られた`, `「${esc(n.text)}」`];
   if (n.kind !== 'report') return [`${avatar(n.from)}<i>${n.kind === 'like' ? icon.heart : ''}</i>`, `${esc(n.from.name)}が${n.kind === 'like' ? 'いいね' : `「${esc(n.reaction)}」`}`, esc(n.text)];
   const r = n.report, face = `<span class="foe-face">${spriteSvg(r.enemyId, 2)}</span>`;
-  return r.kind === 'day' ? [face, esc(r.enemyName), turnText(r)] : [face, `${esc(r.enemyName)}の${r.kind === 'won' ? '討伐成功' : '討伐失敗'}`, r.kind === 'won' ? 'みんなで倒した' : '時間切れ。溜めた力は消えた'];
+  return r.kind === 'day' ? [face, esc(r.enemyName), turnText(r)] : [face, `${esc(r.enemyName)}の${r.kind === 'won' ? '討伐成功' : '討伐失敗'}`, r.kind === 'won' ? 'みんなで倒した' : r.culprits.length ? `戦犯は${r.culprits.map(esc).join('と')}` : '時間切れ。溜めた力は消えた'];
 };
 
 /** since より後に届いたものを光らせる。押すと、その場所へ移る */
 export const noticeBody = (v: AppView, since: number) => v.notices.length ? `<div class="notices">${byDay(v.notices, n => dayKey(n.at), v.today, n => {
   const [face, title, text] = parts(n);
-  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : ''}" data-do="enter" data-value="${n.kind === 'report' ? 'battle' : 'chat'}" data-id="${n.groupId}">
+  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' ? 'record' : 'enter'}" data-value="${n.kind === 'report' ? 'battle' : 'chat'}" data-id="${n.groupId}">
     <span class="face">${face}</span><span class="talk"><b>${title}</b><small>${text}</small><small class="where">${esc(n.groupName)}・${time(n.at)}</small></span></button>`;
 })}</div>` : '<div class="empty"><p>まだ何も届いていません。いいねや敵の動きが、ここに届きます。</p></div>';

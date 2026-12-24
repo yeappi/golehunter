@@ -1,6 +1,6 @@
 import type { AppView, GroupView } from '../../app/view.js';
 import { CONFIG, TABS, type TabId } from '../../config.js';
-import { esc, icon } from '../html.js';
+import { avatar, esc, icon } from '../html.js';
 import { spriteSvg } from '../sprites.js';
 
 const ICON: Record<TabId, string> = { battle: icon.sword, chat: icon.chat, record: icon.plus, stats: icon.stats, me: icon.me };
@@ -25,10 +25,16 @@ export function headHtml(tab: TabId, g: GroupView | null): string {
   return `<h1>${tab === 'chat' ? '通知' : TABS.find(t => t.id === tab)!.name}</h1>${NOTE[tab] ? `<small>${NOTE[tab]}</small>` : ''}`;
 }
 
+/** まだ記録していない人。押すと煽れる。じぶんなら記録へ */
+export function sleepersHtml(g: GroupView, me: string): string {
+  const list = g.members.filter(m => !m.active).sort((a, b) => Number(b.id === me) - Number(a.id === me));
+  return list.length ? `<div class="sleepers"><b>まだの人</b>${list.map(m => m.id === me ? `<button class="self" data-do="record">${avatar(m, 'zzz')}じぶん</button>`
+    : `<button data-do="poke" data-id="${m.id}" aria-label="${esc(m.name)}を煽る">${avatar(m, 'zzz')}${esc(m.name)}</button>`).join('')}</div>` : '';
+}
 /** トークの上に置く、敵の細い帯 */
 export function stripHtml(g: GroupView): string {
   const q = g.quest; if (!q) return '';
-  return `<button data-do="enter" data-value="battle" data-id="${g.id}" class="${q.menace ? 'menace' : ''}" aria-label="討伐へ。${esc(q.enemyName)}、HP ${q.hp} / ${q.maxHp}">${spriteSvg(q.enemyId, 2)}
+  return `<button data-do="enter" data-value="battle" data-id="${g.id}" class="foe-strip ${q.menace ? 'menace' : ''}" aria-label="討伐へ。${esc(q.enemyName)}、HP ${q.hp} / ${q.maxHp}">${spriteSvg(q.enemyId, 2)}
     <span><span class="row"><b>${esc(q.enemyName)}</b><small>${questState(g)}</small></span><span class="hp"><i style="width:${(100 * q.hp) / q.maxHp}%"></i></span></span>${icon.next}</button>`;
 }
 export const questState = (g: GroupView) => g.quest?.status === 'active' ? `あと${g.quest.daysLeft}日` : g.quest?.status === 'won' ? '討伐成功' : '討伐失敗';

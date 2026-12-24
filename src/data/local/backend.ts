@@ -17,7 +17,7 @@ export function seedWorld(now: number, rng: Rng): World {
   const day = dayKey(w.advancedAt);
   w.users = [{ id: ME, name: 'じぶん', color: '#b8322a' }, ...MATES.map(({ id, name, color }) => ({ id, name, color }))];
   w.groups = [{ id: 'night', name: '深夜の四人組', createdDay: day }, { id: 'work', name: '会社の有志', createdDay: day }];
-  w.members = [[ 'night', ME, 'ken', 'mio', 'riku' ], [ 'work', ME, 'sato' ]].flatMap(([groupId, ...ids]) => ids.map(userId => ({ groupId: groupId!, userId, ap: 0, joinedAt: 0 })));
+  w.members = [[ 'night', ME, 'ken', 'mio', 'riku' ], [ 'work', ME, 'sato' ]].flatMap(([groupId, ...ids]) => ids.map(userId => ({ groupId: groupId!, userId, ap: 0, joinedAt: userId === ME ? start : 0 })));
   const mates = (x: World, a: number, b: number) => runMates(x, a, b, rng);
   advance(w, start, rng, mates);
   for (const m of w.members) m.ap = 0;

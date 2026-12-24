@@ -18,7 +18,7 @@ export const dayLabel = (key: string, today: string) => key === today ? 'きょ�
 
 /** 今日だれが動いたか。チームで見るための顔ぶれ */
 export const lineup = (members: MemberView[]) => `<div class="lineup" aria-label="今日記録した人 ${members.filter(m => m.active).length}/${members.length}"><p>今日うごいた<small>${members.filter(m => m.active).length} / ${members.length}人</small></p>
-  ${members.map(m => `<span class="${m.active ? 'on' : 'off'}">${avatar(m)}<small>${esc(m.name)}</small></span>`).join('')}</div>`;
+  ${members.map(m => `<span class="${m.active ? 'on' : 'off'}">${avatar(m, m.active ? '' : 'zzz')}<small>${esc(m.name)}</small></span>`).join('')}</div>`;
 
 /** 日付の区切りを挟みながら並べる */
 export function byDay<T>(items: T[], dayOf: (t: T) => string, today: string, render: (t: T, prev: T | undefined) => string): string {

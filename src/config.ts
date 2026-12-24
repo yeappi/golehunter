@@ -37,6 +37,8 @@ export type ReadId = 'battle' | 'chat';
 export const HUNGER_FOODS = ['ゆで卵', 'かまぼこ', '冷奴', 'アボカド', 'バナナ', '納豆'] as const;
 export const ACTIVITY_LEVELS = ['ほぼ寝てた', '座りが多め', '外出・家事', '立ち仕事・移動多め', '一日中動いた'] as const;
 export const EXERCISE_LEVELS = ['軽め', 'ふつう', 'きつめ'] as const;
+/** まだ記録していない仲間を煽る言葉。順番は保存データが参照するので、足す時は後ろに */
+export const POKES = ['起きろ', '敵が笑ってるぞ', '寝てる場合か', '戦犯確定？'] as const;
 export const REACTIONS = ['草', 'えらい', '了解'] as const;
 
 export type EnemyAction = 'heal10' | 'heal20' | 'guard' | 'cutDay';

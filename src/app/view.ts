@@ -1,11 +1,12 @@
-import type { ReadId } from '../config.js';
+import { POKES, type ReadId } from '../config.js';
 import { dayKey } from '../domain/day.js';
-import { grantKey, type ApSource } from '../domain/points.js';
+import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { actChance, daysLeft, enemyOf, isGuarded } from '../domain/quest.js';
 import { publicText, type RecordKind } from '../domain/records.js';
 import { groupsOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type User, type World } from './world.js';
 
-export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean }
+export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
+export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
 /** 続けて行った攻撃をまとめたもの */
 export interface Raid { questId: string; enemyName: string; userId: string; at: number; day: string; count: number; total: number }
 export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number }
@@ -13,19 +14,19 @@ export interface QuestView {
   id: string; enemyId: string; enemyName: string; hp: number; maxHp: number; status: 'active' | 'won' | 'lost';
   daysLeft: number; guarded: boolean; menace: boolean;
 }
-export interface ReportView extends Report { enemyId: string; enemyName: string }
+export interface ReportView extends Report { enemyId: string; enemyName: string; sleepers: string; culprits: string[] }   // 名前にしたもの
 export interface GroupView {
-  id: string; name: string; members: MemberView[]; messages: Message[]; feed: FeedItem[]; raids: Raid[];
+  id: string; name: string; members: MemberView[]; messages: Message[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[];
   quest: QuestView | null; attacks: Attack[]; reports: ReportView[];
   unread: Record<ReadId, number> & { moved: boolean };   // moved: 会話以外に、新しい記録がある
   battleReadAt: number;
 }
 export type NoticeView = { id: string; at: number; groupId: string; groupName: string } & (
-  | { kind: 'like' | 'react'; from: User; text: string; reaction: string }
+  | { kind: 'like' | 'react' | 'poke'; from: User; text: string; reaction: string }
   | { kind: 'report'; report: ReportView });
 export interface CareerView {
-  damage: number; hits: number; best: number; kills: number; mvp: number;
-  groups: { id: string; name: string; won: number; lost: number; mine: number; total: number }[];
+  damage: number; hits: number; best: number; kills: number; mvp: number; guilty: number; slept: number;
+  groups: { id: string; name: string; won: number; lost: number; mine: number; total: number; worst: string }[];   // worst: 戦犯が最多の人
   killsBy: Record<string, number>; met: string[]; results: (ReportView & { groupName: string })[];
 }
 export interface AppView {
@@ -51,6 +52,9 @@ export function viewFor(w: World, userId: string, now: number): AppView {
   const mine = groupsOf(w, userId);
   const userOf = (id: string) => w.users.find(u => u.id === id)!;
   const enemyName = (questId: string) => { const q = w.quests.find(x => x.id === questId); return q ? enemyOf(q).name : '敵'; };
+  const nameOf = (id: string) => w.users.find(u => u.id === id)?.name ?? '？';
+  const firsts = new Map<string, string>();
+  for (const r of w.records) if (!firsts.has(r.userId + r.day)) firsts.set(r.userId + r.day, r.id);
   const groups = w.groups.filter(g => mine.includes(g.id)).map((g): GroupView => {
     const ids = w.members.filter(m => m.groupId === g.id), joinedAt = ids.find(m => m.userId === userId)!.joinedAt;
     const q = questOf(w, g.id);
@@ -58,18 +62,20 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     const sum = (u: string, day?: string) => attacks.reduce((s, a) => s + (a.userId === u && (!day || a.day === day) ? a.total : 0), 0);
     const messages = w.messages.filter(m => m.groupId === g.id);
     const reports = w.reports.filter(r => r.groupId === g.id && r.at >= joinedAt)
-      .map((r): ReportView => ({ ...r, enemyId: w.quests.find(x => x.id === r.questId)?.enemyId ?? 'moth', enemyName: enemyName(r.questId) }));
+      .map((r): ReportView => ({ ...r, enemyId: w.quests.find(x => x.id === r.questId)?.enemyId ?? 'moth', enemyName: enemyName(r.questId), culprits: r.culprit.map(nameOf),
+        sleepers: r.asleep.length > 1 && r.asleep.length >= ids.length ? '全員' : r.asleep.length > 2 ? `${nameOf(r.asleep[0]!)}たち${r.asleep.length}人` : r.asleep.map(nameOf).join('と') }));
     const feed = w.records.filter(r => reaches(w, r, g.id)).slice(-120).map((r): FeedItem => {
       const likes = w.likes.filter(l => l.groupId === g.id && l.recordId === r.id);
       return { id: r.id, userId: r.userId, at: r.at, kind: r.input.kind, text: publicText(r.input, r.deltaKg),
-        likes: likes.length, liked: likes.some(l => l.userId === userId), mine: r.userId === userId };
+        likes: likes.length, liked: likes.some(l => l.userId === userId), mine: r.userId === userId, woke: firsts.get(r.userId + r.day) === r.id };
     });
     const readAt = (c: ReadId) => w.reads[`${userId}:${g.id}:${c}`] ?? 0;
     const fresh = (list: { at: number; userId?: string }[], c: ReadId) => list.filter(x => x.at > readAt(c) && x.userId !== userId).length;
     return {
-      id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName), attacks, reports, battleReadAt: readAt('battle'),
+      id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName),
+      pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
       members: ids.map(m => ({ ...userOf(m.userId), ap: m.ap,
-        active: w.grants.some(k => k.startsWith(`${m.userId}:${today}:`)), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) })),
+        active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) })),
       quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
         menace: q.status === 'active' && actChance(q.usedByDay[today] ?? 0, q.members) >= 0.5 },
@@ -87,6 +93,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
       const id = n.about.messageId, m = w.messages.find(x => x.id === id);
       return m ? [{ ...base, kind: 'react', text: m.text, reaction: n.about.reaction }] : [];
     }),
+    ...groups.flatMap(g => g.pokes.filter(p => p.to === userId).map((p): NoticeView => ({ id: p.id, at: p.at, groupId: g.id, groupName: g.name, kind: 'poke', from: userOf(p.from), text: p.text, reaction: '' }))),
     ...groups.flatMap(g => g.reports.map((r): NoticeView => ({ id: r.id, at: r.at, groupId: g.id, groupName: g.name, kind: 'report', report: r }))),
   ].sort((a, b) => b.at - a.at).slice(0, 80);
   const noticeReadAt = w.reads[`${userId}::notice`] ?? 0;
@@ -97,11 +104,11 @@ export function viewFor(w: World, userId: string, now: number): AppView {
   const killsBy: Record<string, number> = {};
   for (const t of own) for (const [id, n] of Object.entries(t.kills)) killsBy[id] = (killsBy[id] ?? 0) + n;
   const career: CareerView = {
-    damage: add(t => t.damage), hits: add(t => t.hits), best: Math.max(0, ...own.map(t => t.best)), kills: count(killsBy), mvp: add(t => t.mvp), killsBy,
+    damage: add(t => t.damage), hits: add(t => t.hits), best: Math.max(0, ...own.map(t => t.best)), kills: count(killsBy), mvp: add(t => t.mvp), guilty: add(t => t.guilty), slept: add(t => t.slept), killsBy,
     met: [...new Set([...Object.keys(killsBy), ...groups.flatMap(g => [...g.reports.map(r => r.enemyId), ...(g.quest ? [g.quest.enemyId] : [])])])],
-    groups: groups.map(g => { const t = own.find(x => x.groupId === g.id);
+    groups: groups.map(g => { const worst = w.tallies.filter(x => x.groupId === g.id && x.guilty).sort((a, b) => b.guilty - a.guilty)[0], t = own.find(x => x.groupId === g.id);
       return { id: g.id, name: g.name, won: t ? count(t.kills) : 0, lost: t?.lost ?? 0, mine: t?.damage ?? 0,
-        total: w.tallies.filter(x => x.groupId === g.id).reduce((s, x) => s + x.damage, 0) }; }),
+        total: w.tallies.filter(x => x.groupId === g.id).reduce((s, x) => s + x.damage, 0), worst: worst ? `${nameOf(worst.userId)} ${worst.guilty}回` : '' }; }),
     results: groups.flatMap(g => g.reports.filter(r => r.kind !== 'day').map(r => ({ ...r, groupName: g.name }))).sort((a, b) => b.at - a.at).slice(0, 12),
   };
 
