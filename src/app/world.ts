@@ -202,7 +202,9 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
         const last = w.records.filter(r => r.userId === actor && r.input.kind === 'weight').at(-1)?.input;
         if (last?.kind === 'weight') deltaKg = Math.round((cmd.input.kg - last.kg) * 10) / 10;
       }
-      const gained = grant(w, actor, day, cmd.input.kind);
+      // 食事は1日3枠。何回目かで付与の鍵を分けるので、消して書き直しても増えない
+      const eaten = cmd.input.kind === 'meal' ? w.records.filter(r => r.userId === actor && r.day === day && r.input.kind === 'meal').length : 0;
+      const gained = grant(w, actor, day, cmd.input.kind === 'meal' ? (['meal', 'meal2', 'meal3'] as const)[Math.min(eaten, 2)]! : cmd.input.kind);
       w.records.push({ id: newId(w, 'rec'), userId: actor, day, at: now, input: cmd.input, deltaKg, gained, shared: true });
       return { type: 'ap', gained };
     }

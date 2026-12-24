@@ -1,7 +1,7 @@
 // 調整する数値と一覧はすべてここに置く（数値は仮）
 export const CONFIG = {
   dayStartHour: 4,            // 日本時間の午前4時で日付が切り替わる
-  apPerAction: { meal: 2, activity: 1, exercise: 1, weight: 1, like: 1 },
+  apPerAction: { meal: 1, meal2: 1, meal3: 1, activity: 1, exercise: 1, weight: 1, like: 1 },
   dailyTarget: 4,             // 1人が1日に使うAPの目安。敵の行動確率はグループ合計で見る
   attackCost: 1,
   damageTiers: [
@@ -26,10 +26,15 @@ export const CONFIG = {
 
 /** 下のタブ。ここの並びがそのまま画面に出る */
 export const TABS = [
-  { id: 'battle', name: '討伐' }, { id: 'chat', name: 'チャット' }, { id: 'record', name: '記録' },
+  { id: 'battle', name: '討伐' }, { id: 'chat', name: 'チャット' },
   { id: 'stats', name: '戦績' }, { id: 'me', name: 'じぶん' },
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
+/** クエストに並ぶ今日のタスク（減量のテンプレ）。並びがそのまま画面に出る */
+export const TASKS = [
+  { id: 'activity', name: '生活の動き' }, { id: 'exercise', name: '追加の運動' }, { id: 'weight', name: '体重' },
+  { id: 'meal', name: '食事1回目' }, { id: 'meal2', name: '食事2回目' }, { id: 'meal3', name: '食事3回目' },
+] as const;
 /** グループごとに未読を数える画面 */
 export type ReadId = 'battle' | 'chat' | 'log';
 /** チームの入口から開く全画面 */

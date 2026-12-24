@@ -1,6 +1,6 @@
 import type { Command, Result } from '../app/commands.js';
 import type { AppView, GroupView } from '../app/view.js';
-import { CONFIG, HUNGER_FOODS, POKES, TABS, type PageId, type TabId } from '../config.js';
+import { CONFIG, HUNGER_FOODS, POKES, TABS, TASKS, type PageId, type TabId } from '../config.js';
 import type { RecordInput } from '../domain/records.js';
 import { LocalBackend } from '../data/local/backend.js';
 import type { Backend, TestTools } from '../data/backend.js';
@@ -9,7 +9,7 @@ import { esc, lineup, sword } from './html.js';
 import { alliesHtml, battleFrame, foeHtml, hitPad, logHtml, reportHtml, setPad } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
 import { meBody } from './screens/me.js';
-import { activityHtml, mealLabel, moreHtml, powerHtml, recordFrame, type Tray } from './screens/record.js';
+import { levelName, mealHtml, questHeadHtml, recordedLevel, slideHtml, slideInput, startLevel, subHtml, tasksFrame, weightHtml, type SlideKind } from './screens/tasks.js';
 import { questList } from './screens/lists.js';
 import { noticeBody } from './screens/notice.js';
 import { statsBody } from './screens/stats.js';
@@ -34,9 +34,9 @@ let { tab, room, page, depth } = placeInHistory();   // room: 中に入ってい
 const here = (): Place => ({ tab, room, page, depth });
 history.replaceState(here(), '');
 let openId: string | null = null;
-let tray: Tray = null;
-let level: number | null = null;
-let gained = 0;                                  // 直前の記録で増えた力。記録画面で見せる
+let sub: 'quest' | 'monster' = 'quest';           // 討伐の中の切り替え
+let mealOpen = false;
+const picked = new Map<SlideKind, number>();     // 動かしたけれど、まだ記録していないつまみの位置
 let allOpen = false;
 let noticeSince = view.noticeReadAt;             // 通知を開いた時点の既読。これより新しいものを光らせる
 const drafts = new Map<string, string>();
@@ -76,18 +76,36 @@ function render(toEnd = false) {
   if (!fighting) { stage?.stop(); stage = null; }
 
   if (fighting) { if (moved) { painted.delete(body); put(body, battleFrame); } renderBattle(moved); }
-  else if (tab === 'battle') put(body, questList(view));
+  else if (tab === 'battle') renderBoard(body);
   else if (tab === 'chat') put(body, g ? teamBody(view, g) : noticeBody(view, noticeSince));
   else if (tab === 'stats') put(body, statsBody(view));
-  else if (tab === 'me') put(body, meBody(view, openId, testNote()));
-  else {
-    if (moved) { painted.delete(body); put(body, recordFrame); }
-    put($('power'), powerHtml(view, gained)); put($('meal-label'), mealLabel(view));
-    put($('activity'), activityHtml(view)); put($('more'), moreHtml(view, tray, level));
-    body.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
-  }
+  else put(body, meBody(view, openId, testNote()));
   if (moved) body.scrollTop = 0;
   renderPage(tab === 'chat' ? g : null, toEnd);
+}
+/** 討伐の一覧。クエスト（今日のタスク）とモンスターを切り替える */
+function renderBoard(body: HTMLElement) {
+  if (!body.querySelector('.subs')) { painted.delete(body); body.innerHTML = '<div id="subs"></div><div id="board"></div>'; }
+  put($('subs'), subHtml(view, sub));
+  const board = $('board');
+  if (sub === 'monster') { put(board, questList(view)); return; }
+  if (!board.querySelector('.tasks')) { painted.delete(board); board.innerHTML = tasksFrame; }
+  put($('q-head'), questHeadHtml(view));
+  for (const t of TASKS) {
+    const el = $(`task-${t.id}`);
+    if (t.id === 'activity' || t.id === 'exercise') { put(el, slideHtml(view, t.id, t.name)); syncSlide(t.id); }
+    else put(el, t.id === 'weight' ? weightHtml(view) : mealHtml(view, t.id === 'meal' ? 0 : t.id === 'meal2' ? 1 : 2, t.name, mealOpen));
+  }
+  board.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
+}
+const levelOf = (kind: SlideKind) => picked.get(kind) ?? startLevel(view, kind);
+/** つまみは描き替えずに値だけ合わせる（動かしている指が外れないように） */
+function syncSlide(kind: SlideKind) {
+  const input = $<HTMLInputElement>(`slide-${kind}`), level = levelOf(kind), done = recordedLevel(view, kind);
+  if (input.value !== String(level)) input.value = String(level);
+  input.setAttribute('aria-valuetext', levelName(kind, level));
+  $(`v-${kind}`).textContent = done !== null && done !== level ? `${levelName(kind, level)}に直す` : levelName(kind, level);
+  input.parentElement!.querySelector<HTMLButtonElement>('.check')!.disabled = done === level;
 }
 /** チームの入口に重ねて出す全画面 */
 let pageKey = '';
@@ -109,7 +127,7 @@ function renderPage(g: GroupView | null, toEnd: boolean) {
 
 let leaving = false;                             // 自分で履歴を戻している最中。その popstate では画面を動かさない
 async function show(to: Omit<Place, 'depth'>) {
-  if (to.tab !== tab) { gained = 0; tray = null; level = null; }
+  if (to.tab !== tab) { mealOpen = false; picked.clear(); }
   if (to.tab === 'chat' && !to.room) noticeSince = view.noticeReadAt;
   ({ tab, room, page } = to); openId = null; allOpen = false;
   render();
@@ -250,14 +268,14 @@ const nameForm = (value: string, label: string) => `<form data-form="name" class
 async function record(input: RecordInput, clear?: string) {
   const r = await send({ type: 'record.add', input });
   if (r?.type !== 'ap') return;
-  if (clear) drafts.delete(clear);
-  if (input.kind === 'exercise' || input.kind === 'weight') { tray = null; level = null; }
-  gained = 0; render();                          // 続けて記録しても、増えた演出をもう一度出す
-  gained = r.gained; render();
-  if (clear) (document.activeElement as HTMLElement | null)?.blur?.();
-  $('body').scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
-  if (!r.gained) toast('記録した');
+  if (clear) { drafts.delete(clear); (document.activeElement as HTMLElement | null)?.blur?.(); }
+  if (input.kind === 'meal') mealOpen = false;
+  if (input.kind === 'activity' || input.kind === 'exercise') picked.delete(input.kind);
+  render();
+  toast(r.gained ? `${sword(r.gained, '+')} 力がたまった` : '記録した');
 }
+/** 「記録する」から来た時は、クエストを開く */
+async function toTasks() { sub = 'quest'; await go('battle'); }
 
 const actions: Record<string, (value: string, id: string, el: HTMLElement) => unknown> = {
   tab: v => go(v as TabId),
@@ -267,7 +285,10 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   talk: async (_, id) => { await enter('chat', id); await enter('chat', id, 'talk'); },
   back: () => { if (!busy) history.back(); },
   'close-page': closePage,
-  record: () => go('record'),
+  record: toTasks,
+  sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },
+  task: async v => { if (!sending.has('task')) { sending.add('task'); try { await record(slideInput(v as SlideKind, levelOf(v as SlideKind))); } finally { sending.delete('task'); } } },
+  'meal-open': () => { mealOpen = !mealOpen; render(); document.getElementById('meal')?.focus(); },
   open: (_, id) => { openId = openId === id ? null : id; render(); },
   react: async (reaction, messageId) => { await send({ type: 'message.react', messageId, reaction }); openId = null; render(); },
   like: async (_, recordId) => { const r = await send({ type: 'like.toggle', recordId }); render(); if (r?.type === 'ap' && r.gained) toast(`${sword(r.gained, '+')} いいねの分`); },
@@ -280,9 +301,6 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     const g = view.groups.find(x => x.id === groupId), r = g?.reports.find(x => x.id === id);
     if (g && r) modal(`<h2>${esc(r.enemyName)}</h2>${reportHtml(g, r, view.today)}<button data-do="close" class="hot">閉じる</button>`);
   },
-  tray: v => { tray = tray === v ? null : v as Tray; render(); },
-  activity: v => record({ kind: 'activity', level: Number(v) }),
-  level: v => { level = Number(v); render(); },
   share: async (v, recordId) => { await send({ type: 'record.share', recordId, shared: v === '1' }); openId = null; render(); },
   delete: async (_, recordId, el) => {
     if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'もう一度押すと消えます'; return; }
@@ -314,13 +332,13 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target as HTMLInputElement;
+  if (el.dataset.slide) { picked.set(el.dataset.slide as SlideKind, Number(el.value)); syncSlide(el.dataset.slide as SlideKind); }
   if (el.dataset.draft) drafts.set(el.dataset.draft === 'message' ? `message:${room}` : el.dataset.draft, el.value);
 });
 
 const forms: Record<string, () => unknown> = {
   meal: () => { const text = draft('meal').trim(); if (text) return record({ kind: 'meal', text }, 'meal'); },
-  exercise: () => { if (level === null) { toast('きつさを選んでね'); return; } const m = draft('minutes').trim(); return record({ kind: 'exercise', level, minutes: m ? Number(m) : null }, 'minutes'); },
-  weight: () => record({ kind: 'weight', kg: Number(draft('kg').replace('．', '.')) }, 'kg'),
+  weight: () => { const t = draft('kg').trim().replace('．', '.'); if (!t) { document.getElementById('kg')?.focus(); return; } return record({ kind: 'weight', kg: Number(t) }, 'kg'); },
   message: async () => {
     const groupId = room!, text = $<HTMLInputElement>('message').value.trim(); if (!text) return;
     drafts.delete(`message:${groupId}`); $<HTMLInputElement>('message').value = '';

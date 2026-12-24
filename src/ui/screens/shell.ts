@@ -3,14 +3,14 @@ import { CONFIG, PAGES, TABS, type PageId, type TabId } from '../../config.js';
 import { avatar, esc, icon } from '../html.js';
 import { spriteSvg } from '../sprites.js';
 
-const ICON: Record<TabId, string> = { battle: icon.sword, chat: icon.chat, record: icon.plus, stats: icon.stats, me: icon.me };
+const ICON: Record<TabId, string> = { battle: icon.sword, chat: icon.chat, stats: icon.stats, me: icon.me };
 /** 数字は読んでほしいもの。点は「何か動きがあった」だけ */
 export const badge = (n: number, dot = false) => n ? `<i class="badge">${n > 99 ? '99+' : n}</i>` : dot ? '<i class="badge dot"></i>' : '';
 
 export const navHtml = (v: AppView, tab: TabId) => TABS.map(t => {
   const sum = (k: 'battle' | 'chat') => v.groups.reduce((s, g) => s + g.unread[k], 0);
   const mark = t.id === tab ? '' : t.id === 'battle' ? badge(sum('battle')) : t.id === 'chat' ? badge(sum('chat') + v.noticeUnread, v.groups.some(g => g.unread.moved)) : '';
-  return `<button data-do="tab" data-value="${t.id}" class="${t.id === 'record' ? 'main' : ''}" ${t.id === tab ? 'aria-current="page"' : ''}><span>${ICON[t.id]}${mark}</span>${t.name}</button>`;
+  return `<button data-do="tab" data-value="${t.id}" ${t.id === tab ? 'aria-current="page"' : ''}><span>${ICON[t.id]}${mark}</span>${t.name}</button>`;
 }).join('');
 
 /** チャットの左端。一番上は自分だけの通知、その下にグループ */
@@ -18,7 +18,7 @@ export const railHtml = (v: AppView, room: string | null) => `<button data-do="e
   ${v.groups.map(g => `<button data-do="enter" data-value="chat" data-id="${g.id}" aria-label="${esc(g.name)}" ${g.id === room ? 'aria-current="true"' : ''}><span>${esc([...g.name][0]!)}</span>${badge(g.unread.chat, g.unread.moved)}</button>`).join('')}
   ${v.groups.length < CONFIG.groupSlots ? `<button class="add" data-do="new-group" aria-label="グループを作る"><span>${icon.plus}</span></button>` : ''}`;
 
-const NOTE: Partial<Record<TabId, string>> = { chat: 'じぶんだけに届く', record: '1回で全グループに届く', me: 'ここの数字はじぶんだけに見える' };
+const NOTE: Partial<Record<TabId, string>> = { chat: 'じぶんだけに届く', me: 'ここの数字はじぶんだけに見える' };
 export function headHtml(tab: TabId, g: GroupView | null): string {
   if (g && tab === 'battle') return `<button class="back" data-do="back" aria-label="戻る">${icon.back}</button><h1>${esc(g.name)}</h1>`;
   if (g) return `<h1>${esc(g.name)}</h1><small>今日うごいた ${g.members.filter(m => m.active).length} / ${g.members.length}人</small>`;

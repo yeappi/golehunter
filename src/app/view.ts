@@ -1,4 +1,4 @@
-import { POKES, type ReadId } from '../config.js';
+import { CONFIG, POKES, type ReadId } from '../config.js';
 import { dayKey } from '../domain/day.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { actChance, daysLeft, enemyOf, isGuarded } from '../domain/quest.js';
@@ -118,6 +118,6 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
     goal: w.goals[userId] ?? null, career,
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),
-    earned: (['meal', 'activity', 'exercise', 'weight', 'like'] as const).filter(s => w.grants.includes(grantKey(userId, today, s))),
+    earned: (Object.keys(CONFIG.apPerAction) as ApSource[]).filter(s => w.grants.includes(grantKey(userId, today, s))),
   };
 }

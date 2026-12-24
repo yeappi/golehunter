@@ -48,11 +48,12 @@ function planOf(m: Mate, day: string): Plan[] {
   const pick = <T>(list: T[]) => list[Math.floor(r() * list.length)]!;
   const plans: Plan[] = [];
   const add = (time: number, make: Plan['make']) => plans.push({ at: time, id: `mate:${m.id}:${day}:${plans.length}`, make });
-  const line = pick(m.lines), meal = pick(m.meals), level = Math.floor(r() * 4), lunch = at(11.5, 2), night = at(19, 4);
+  const line = pick(m.lines), meal = pick(m.meals), dinner = pick(m.meals), level = Math.floor(r() * 4), lunch = at(11.5, 2), night = at(19, 4);
   add(at(12, 9), w => groupsOf(w, m.id).slice(0, 1).map(groupId => ({ type: 'message.send', groupId, text: line })));
   if (r() > m.effort) return plans;     // 休む日もある
   add(lunch, () => [{ type: 'record.add', input: { kind: 'meal', text: meal } }]);
   add(night, () => [{ type: 'record.add', input: { kind: 'activity', level } }]);
+  add(night + 30_000, () => [{ type: 'record.add', input: { kind: 'meal', text: dinner } }]);
   if (r() < 0.6) add(night + 60_000, () => [{ type: 'record.add', input: { kind: 'exercise', level: 0, minutes: 20 } }]);
   add(night + 120_000, w => {
     const other = w.records.filter(x => x.shared && x.userId !== m.id && x.day === day).at(-1);
