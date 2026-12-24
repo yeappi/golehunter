@@ -16,7 +16,7 @@ export interface SubView { id: SubId; team: boolean; now: number; need: number; 
 /** 会話の1件。about は返事をした記録の、見せてよい文章 */
 export interface MessageView extends Message { about: string | null }
 /** 続けて行った攻撃をまとめたもの */
-export interface Raid { questId: string; enemyName: string; userId: string; at: number; day: string; count: number; total: number }
+export interface Raid { questId: string; enemyName: string; userId: string; at: number; day: string; count: number; total: number; auto: boolean }
 export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number;
   damageAll: number; mvp: number; guilty: number }   // このグループでの通算
 export interface QuestView {
@@ -54,9 +54,9 @@ export interface AppView {
 function raidsOf(attacks: Attack[], nameOf: (questId: string) => string): Raid[] {
   const raids: Raid[] = [], latest = new Map<string, Raid>();
   for (const a of attacks) {
-    const last = latest.get(a.userId);
-    if (last && last.questId === a.questId && last.day === a.day && a.at - last.at < 10 * 60_000) { last.count++; last.total += a.total; last.at = a.at; continue; }
-    const raid = { questId: a.questId, enemyName: nameOf(a.questId), userId: a.userId, at: a.at, day: a.day, count: 1, total: a.total };
+    const auto = !!a.auto, last = latest.get(a.userId);
+    if (last && last.auto === auto && last.questId === a.questId && last.day === a.day && a.at - last.at < 10 * 60_000) { last.count++; last.total += a.total; last.at = a.at; continue; }
+    const raid = { questId: a.questId, enemyName: nameOf(a.questId), userId: a.userId, at: a.at, day: a.day, count: 1, total: a.total, auto };
     raids.push(raid); latest.set(a.userId, raid);
   }
   return raids;

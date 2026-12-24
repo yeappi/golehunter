@@ -20,11 +20,12 @@ export const battleFrame = `<div class="battle"><div class="stage"><canvas id="s
     <div class="base" id="base">${Array.from({ length: LAMPS }, (_, i) => `<i class="lamp" style="--a:${i * (360 / LAMPS)}deg;--n:${i / LAMPS}"></i>`).join('')}<span class="wave"></span>
       <button id="attack" data-do="attack"><span class="cap"><span id="face"></span></span></button></div>
     <div class="side"><button id="bag" data-do="bag"><span class="pk">${icon.bag}<em id="bag-n"></em></span>アイテム</button><button id="skip" data-do="skip" hidden>スキップ</button></div></div>
+  <p class="hint pad-hint">長押しで連続攻撃。残りは3:50に自動で使う（威力は半分）</p>
   <div id="team"></div><div id="log"></div></div>`;
 
-export type PadState = 'ready' | 'empty' | 'run' | 'push' | 'next';
-const FACE: Record<PadState, string> = { ready: 'ATTACK', empty: '記録する', run: '', push: 'PUSH', next: '次の敵へ' };
-const ACTION: Record<PadState, string> = { ready: 'attack', empty: 'record', run: '', push: 'push', next: 'next' };
+export type PadState = 'ready' | 'empty' | 'run' | 'rush' | 'push' | 'next';
+const FACE: Record<PadState, string> = { ready: 'ATTACK', empty: '記録する', run: '', rush: '連撃', push: 'PUSH', next: '次の敵へ' };
+const ACTION: Record<PadState, string> = { ready: 'attack', empty: 'record', run: '', rush: '', push: 'push', next: 'next' };
 
 /** ボタンの状態はここだけで決める。ランプの数が残りの力 */
 export function setPad(state: PadState, ap: number) {
@@ -67,6 +68,6 @@ export function reportHtml(g: GroupView, r: ReportView, today: string): string {
 export const logHtml = (g: GroupView, today: string) => {
   const attacks = [...g.attacks].reverse().slice(0, 12);
   return `<h3>攻撃の記録</h3>${attacks.length ? `<ul>${attacks.map(a => { const m = g.members.find(x => x.id === a.userId);
-    return `<li>${m ? avatar(m) : ''}<span>${esc(m?.name ?? '？')}</span><b class="t${a.tier}">${a.total}</b><time>${a.day === today ? '' : dayLabel(a.day, today) + ' '}${time(a.at)}</time></li>`; }).join('')}</ul>` : '<p class="hint">まだ誰も攻撃していません</p>'}
+    return `<li>${m ? avatar(m) : ''}<span>${esc(m?.name ?? '？')}${a.auto ? '<small>自動</small>' : ''}</span><b class="t${a.tier}">${a.total}</b><time>${a.day === today ? '' : dayLabel(a.day, today) + ' '}${time(a.at)}</time></li>`; }).join('')}</ul>` : '<p class="hint">まだ誰も攻撃していません</p>'}
     ${g.reports.length ? `<h3>これまでの戦い</h3>${[...g.reports].reverse().slice(0, 4).map(r => reportHtml(g, r, today)).join('')}` : ''}`;
 };

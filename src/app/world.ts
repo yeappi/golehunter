@@ -135,10 +135,31 @@ function report(w: World, q: Quest, kind: Report['kind'], day: string, at: numbe
   w.reports.push(r); countResult(w, r);
 }
 
+/** 余ったAPで自動攻撃する。自分で殴るより弱く、研ぎ石は使わない */
+function autoStrike(w: World, at: number, rng: Rng) {
+  const day = dayKey(at);
+  for (const m of w.members) while (m.ap >= CONFIG.attackCost) {
+    const q = questOf(w, m.groupId);
+    if (q?.status !== 'active') break;             // 倒した後の分は、次の敵へ持ち越す
+    strike(w, q, m, day, at, attack(q, day, rng, 'auto'));
+  }
+}
+/** 攻撃の結果を書き込む */
+function strike(w: World, q: Quest, m: Member, day: string, at: number, { quest, result }: ReturnType<typeof attack>): Attack {
+  m.ap -= CONFIG.attackCost;
+  w.quests[w.quests.indexOf(q)] = quest;
+  const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: m.userId, day, at };
+  w.attacks.push(a); countAttack(w, a);
+  if (quest.status === 'won') report(w, quest, 'won', day, at, null);
+  return a;
+}
+
 /** 日付の切り替わりを処理する。between はその間に起きた他の人の操作（ローカル版では仮の仲間） */
 export function advance(w: World, now: number, rng: Rng, between: (w: World, from: number, to: number) => void = () => {}): void {
-  while (dayKey(w.advancedAt) < dayKey(now)) {
-    const today = addDays(dayKey(w.advancedAt), 1), at = dayStart(today);
+  for (;;) {
+    const today = addDays(dayKey(w.advancedAt), 1), at = dayStart(today), auto = at - CONFIG.auto.minutesBefore * 60_000;
+    if (w.advancedAt < auto && now >= auto) { between(w, w.advancedAt, auto); w.advancedAt = auto; autoStrike(w, auto, rng); }
+    if (now < at) break;
     between(w, w.advancedAt, at);
     for (const g of w.groups) {
       const q = questOf(w, g.id);
@@ -221,11 +242,14 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
     }
     case 'record.add': {
       const problem = problemOf(cmd.input); if (problem) throw new Rejected(problem);
+      // 1日1回の物は、同じ日にもう一度送ると、前の記録を直したことになる
+      const old = cmd.input.kind === 'weight' || cmd.input.kind === 'activity' ? w.records.find(r => r.userId === actor && r.day === day && r.input.kind === cmd.input.kind) : undefined;
       let deltaKg: number | null = null;
       if (cmd.input.kind === 'weight') {
-        const last = w.records.filter(r => r.userId === actor && r.input.kind === 'weight').at(-1)?.input;
+        const last = w.records.filter(r => r !== old && r.userId === actor && r.input.kind === 'weight').at(-1)?.input;
         if (last?.kind === 'weight') deltaKg = Math.round((cmd.input.kg - last.kg) * 10) / 10;
       }
+      if (old) { old.input = cmd.input; old.deltaKg = deltaKg; return { type: 'ap', gained: 0, drawn: false }; }
       // 食事は1日3枠。何回目かで付与の鍵を分けるので、消して書き直しても増えない
       const eaten = cmd.input.kind === 'meal' ? w.records.filter(r => r.userId === actor && r.day === day && r.input.kind === 'meal').length : 0;
       const task: TaskId = cmd.input.kind === 'meal' ? (['meal', 'meal2', 'meal3'] as const)[Math.min(eaten, 2)]! : cmd.input.kind;
@@ -286,13 +310,9 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const m = memberOf(w, cmd.groupId, actor), q = questOf(w, cmd.groupId);
       if (!q || q.status !== 'active') throw new Rejected('この敵との戦いは終わっています');
       if (m.ap < CONFIG.attackCost) throw new Rejected('APが足りません');
-      m.ap -= CONFIG.attackCost;
-      const { quest, result } = attack(q, day, rng, q.whet?.includes(actor));
-      if (quest.whet) quest.whet = quest.whet.filter(u => u !== actor);
-      w.quests[w.quests.indexOf(q)] = quest;
-      const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: actor, day, at: now };
-      w.attacks.push(a); countAttack(w, a);
-      if (quest.status === 'won') report(w, quest, 'won', day, now, null);
+      const hit = attack(q, day, rng, q.whet?.includes(actor) ? 'critical' : 'normal');
+      if (hit.quest.whet) hit.quest.whet = hit.quest.whet.filter(u => u !== actor);
+      const a = strike(w, q, m, day, now, hit);
       return { type: 'attack', attack: a, hpBefore: q.hp };
     }
     case 'quest.next': {

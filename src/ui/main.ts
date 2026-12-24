@@ -266,7 +266,7 @@ function showHp(hp: number) { $('foe').innerHTML = foeHtml(group(), hp); }
 /** 開いた時に、留守中の仲間の攻撃を流してから結果を見せる */
 async function openBattle() {
   const g = group(), since = g.battleReadAt;
-  const missed = g.attacks.filter(a => a.at > since && a.userId !== view.me.id);
+  const missed = g.attacks.filter(a => a.at > since && (a.userId !== view.me.id || a.auto));
   const reports = g.reports.filter(r => r.at > since);
   if (!missed.length && !reports.length) return;
   await send({ type: 'tab.read', groupId: g.id, tab: 'battle' });
@@ -280,6 +280,43 @@ async function openBattle() {
   }
   render();
   if (reports.length) modal(`<h2>留守のあいだに</h2>${reports.slice(-3).reverse().map(r => reportHtml(g, r, view.today)).join('')}<button data-do="close" class="hot">OK</button>`);
+}
+
+let held = false, ignoreClick = false;             // ignoreClick: 長押しを離した時の click を、もう1回の攻撃にしない
+document.addEventListener('pointerdown', e => {
+  if (e.button || !(e.target as HTMLElement).closest('#attack[data-do=attack]') || busy) return;
+  held = true; ignoreClick = false;
+  setTimeout(() => { if (held && !busy && tab === 'battle' && room && myAp() > 1) void rush(); }, CONFIG.rush.holdMs);
+});
+for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, () => { held = false; });
+document.addEventListener('contextmenu', e => { if ((e.target as HTMLElement).closest('#attack')) e.preventDefault(); });
+
+/** 押している間、続けて攻撃する。最後の1回だけは、いつもの PUSH つきで締める */
+async function rush() {
+  if (!stage) return;
+  const g = group(), questId = g.quest?.id, actor = stage;
+  busy = true; ignoreClick = true; wake();
+  const fighting = () => group().quest?.id === questId && group().quest?.status === 'active';
+  setPad('rush', myAp()); $('bag').hidden = true;
+  for (let n = 0; held && fighting() && myAp() > 1; n++) {
+    const r = await send({ type: 'quest.attack', groupId: g.id });
+    if (r?.type !== 'attack') break;
+    setPad('rush', myAp()); hitPad(r.attack.tier >= 2); sfx.beat(Math.min(n, 9)); $('allies').innerHTML = alliesHtml(group(), allOpen);
+    const [slow, fast] = CONFIG.rush.speed;
+    await actor.replay(view.me.id, r.attack, () => false, Math.max(fast, slow - n * 0.05));
+    showHp(group().quest!.hp);
+  }
+  busy = false;
+  if (held && fighting() && myAp() === 1) { await strike(); return; }
+  busy = true;
+  await endStrike(g.id, questId!);
+}
+async function endStrike(groupId: string, questId: string) {
+  const won = group().reports.find(x => x.kind === 'won' && x.questId === questId);
+  await send({ type: 'tab.read', groupId, tab: 'battle' });
+  busy = false;
+  render();
+  if (won) modal(`${reportHtml(group(), won, view.today)}<button data-do="close" class="hot">OK</button>`);
 }
 
 async function strike() {
@@ -297,11 +334,7 @@ async function strike() {
     const timer = window.setTimeout(finish, 2500);
     resolvePush = finish;
   }), () => skip, dealt => showHp(Math.max(0, hpBefore - dealt)));
-  const won = group().reports.find(x => x.kind === 'won' && x.questId === attack.questId);
-  await send({ type: 'tab.read', groupId: g.id, tab: 'battle' });
-  busy = false;
-  render();
-  if (won) modal(`${reportHtml(g, won, view.today)}<button data-do="close" class="hot">OK</button>`);
+  await endStrike(g.id, attack.questId);
 }
 
 // ---- 重ねて出す画面 ----
@@ -326,9 +359,10 @@ async function record(input: RecordInput, clear?: string) {
     if (clear) { drafts.delete(clear); (document.activeElement as HTMLElement | null)?.blur?.(); }
     const slot: SlotId = input.kind;
     if (memoOpen === slot) memoOpen = null;
-    if (redo === slot) redo = null;
+    const fixing = redo === slot;
+    if (fixing) redo = null;
     if (slot !== 'weight') picked.delete(slot);
-    if (!r.drawn) { toast('記録した'); return; }
+    if (!r.drawn) { toast(fixing ? '直した' : '記録した'); return; }
     // 今回引いたカードを、前の画面データとの差から見つける
     const card = view.cards.find(c => c.got !== null && was.cards.find(x => x.id === c.id)?.got === null), el = card && document.querySelector<HTMLElement>(`#task-${slotOf(card.id)} .q`);
     if (!card || !el) return;
@@ -441,7 +475,7 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'もう一度押すと消えます'; return; }
     await send({ type: 'record.delete', recordId }); openId = null; render();
   },
-  attack: strike,
+  attack: () => { if (ignoreClick) { ignoreClick = false; return; } return strike(); },
   push: () => { if (resolvePush) { hitPad(true); resolvePush(); } },
   skip: () => { skip = true; resolvePush?.(); },
   next: async () => { await send({ type: 'quest.next', groupId: room! }); render(); },

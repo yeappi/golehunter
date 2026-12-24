@@ -14,7 +14,7 @@ export interface Quest {
   sleepDay?: string;              // 眠り薬が効いている日。その日の締めでは動かない
   whet?: string[];                // 次の攻撃が会心になる人
 }
-export interface AttackResult { tier: number; hits: number[]; total: number; guarded: boolean }
+export interface AttackResult { tier: number; hits: number[]; total: number; guarded: boolean; auto?: boolean }
 export interface EnemyTurn { day: string; action: EnemyAction | null; amount: number; drugged?: boolean }   // drugged: 眠り薬で動かなかった
 
 export const enemyOf = (q: Pick<Quest, 'enemyId'>): EnemyDef => ENEMIES.find(e => e.id === q.enemyId)!;
@@ -38,20 +38,20 @@ export function swapEnemy(q: Quest, rng: Rng): Quest {
   return { ...q, enemyId: enemy.id, maxHp, hp: Math.max(1, Math.round(maxHp * q.hp / q.maxHp)), guardUntil: 0 };
 }
 
-export function attack(q: Quest, today: string, rng: Rng, critical = false): { quest: Quest; result: AttackResult } {
+export function attack(q: Quest, today: string, rng: Rng, mode: 'normal' | 'critical' | 'auto' = 'normal'): { quest: Quest; result: AttackResult } {
   if (q.status !== 'active') throw new Error('quest is not active');
   const tiers = CONFIG.damageTiers;
-  const tier = critical ? tiers.length - 1 : tiers.indexOf(pickWeighted(rng, tiers, t => t.weight));
+  const tier = mode === 'critical' ? tiers.length - 1 : tiers.indexOf(pickWeighted(rng, mode === 'auto' ? tiers.slice(0, -1) : tiers, t => t.weight));
   const guarded = isGuarded(q, today);
   const raw = between(rng, tiers[tier]!.min, tiers[tier]!.max);
-  const total = Math.max(1, Math.round(raw * (guarded ? CONFIG.guard.damageRate : 1)));
+  const total = Math.max(1, Math.round(raw * (guarded ? CONFIG.guard.damageRate : 1) * (mode === 'auto' ? CONFIG.auto.power : 1)));
   // 回数は威力と固定対応にしない
   const count = Math.min(total, between(rng, 1, tier === 0 ? 3 : 5));
   const hits = Array.from({ length: count }, (_, i) => Math.floor(total / count) + (i < total % count ? 1 : 0));
   const hp = Math.max(0, q.hp - total);
   return {
     quest: { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null },
-    result: { tier, hits, total, guarded },
+    result: { tier, hits, total, guarded, ...(mode === 'auto' ? { auto: true } : {}) },
   };
 }
 

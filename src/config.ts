@@ -14,6 +14,8 @@ export const CONFIG = {
   // 開封の演出。色が1段上がる割合は、当たりのほうを高くする（色が上がるほど信頼できる）
   reveal: { upOnHit: 0.4, upOnMiss: 0.15, charge: [450, 1050] as const, perStep: 200 },
   attackCost: 1,
+  auto: { minutesBefore: 10, power: 0.5 },   // 日付が変わる少し前（3:50）に、余ったAPで自動攻撃。会心は出ない
+  rush: { holdMs: 380, speed: [0.6, 0.3] as const },   // 長押しの連続攻撃。だんだん速くなる
   damageTiers: [
     { weight: 55, min: 3, max: 7 },
     { weight: 30, min: 9, max: 14 },

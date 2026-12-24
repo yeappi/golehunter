@@ -127,9 +127,9 @@ export class Stage {
     this.aura = null; this.lunge = 0; this.actor = '';
   }
 
-  /** 留守中の仲間の攻撃を短く流す */
-  async replay(actor: string, a: AttackResult, skipped: () => boolean) {
-    const wait = (ms: number) => new Promise<void>(r => setTimeout(r, skipped() ? 0 : ms));
+  /** 留守中の攻撃や、長押しの連続攻撃を短く流す。speed は1が標準で、小さいほど速い */
+  async replay(actor: string, a: AttackResult, skipped: () => boolean, speed = 1) {
+    const wait = (ms: number) => new Promise<void>(r => setTimeout(r, skipped() ? 0 : ms * speed));
     this.actor = actor; this.aura = Math.min(4, a.tier + Math.round(Math.random()));
     await wait(160); await this.strike(a.total, 1, a.tier >= 2, wait);
     await wait(160); this.lunge = 0; await wait(200);

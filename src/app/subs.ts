@@ -22,9 +22,10 @@ export const replyTo = (w: World, userId: string, groupId: string, day: string) 
 export function progress(w: World, id: SubId, userId: string, groupId: string, day: string): Progress {
   const S = CONFIG.subs, once = (done: boolean, possible: boolean): Progress => ({ now: done ? 1 : 0, need: 1, possible });
   const said = () => w.messages.filter(m => m.groupId === groupId && m.userId === userId && m.at >= dayStart(day) && m.at < dayStart(addDays(day, 1)));
-  const hits = (who?: string) => w.attacks.filter(a => a.groupId === groupId && a.day === day && (!who || a.userId === who)).length;
+  const hits = (who?: string) => w.attacks.filter(a => a.groupId === groupId && a.day === day && !a.auto && (!who || a.userId === who)).length;
   const fighting = questOf(w, groupId)?.status === 'active', ap = () => w.members.find(m => m.groupId === groupId && m.userId === userId)?.ap ?? 0;
   const cardsLeft = () => TASKS.some(t => !w.grants.includes(grantKey(userId, day, t.id)));
+  const idled = () => w.attacks.some(a => a.groupId === groupId && a.day === day && a.auto && a.userId === userId);   // 自動で使われた分は「使い切った」に数えない
   const users = () => matesOf(w, groupId, day);
   switch (id) {
     case 'cheer': return once(said().some(m => m.to && !m.re), !!sleeperOf(w, userId, groupId, day));
@@ -38,7 +39,7 @@ export function progress(w: World, id: SubId, userId: string, groupId: string, d
       return { now, need: S.likes, possible: now + left >= S.likes };
     }
     case 'attack': { const now = hits(userId); return { now, need: S.attacks, possible: fighting && (now + ap() >= S.attacks || cardsLeft()) }; }
-    case 'useup': return once(hits(userId) > 0 && ap() === 0, fighting && (ap() > 0 || cardsLeft()));
+    case 'useup': return once(hits(userId) > 0 && ap() === 0 && !idled(), fighting && (ap() > 0 || cardsLeft()));
     case 'all': { const u = users(); return { now: u.filter(x => isAwake(w.grants, x, day)).length, need: u.length, possible: true }; }
     case 'hits': return { now: hits(), need: Math.ceil(S.hitsPerMember * users().length), possible: true };
     case 'meals': { const u = users(); return { now: w.records.filter(r => r.day === day && r.input.kind === 'meal' && u.includes(r.userId)).length, need: S.mealsPerMember * u.length, possible: true }; }
@@ -59,9 +60,12 @@ export function soloSubs(w: World, userId: string, groupId: string, day: string)
   }
   return { ids: ids.filter(x => x !== null), got: old.got };
 }
-/** 今日のみんな用。1人のグループには出さない */
-export const teamSub = (w: World, groupId: string, day: string): SubId | null =>
-  matesOf(w, groupId, day).length < 2 ? null : TEAM_SUBS[Math.floor(seeded(`team:${groupId}:${day}`)() * TEAM_SUBS.length)]!;
+/** 今日のみんな用。1人のグループには出さない。作った人の何番目のグループかでずらし、同じ物が並ばないようにする */
+export function teamSub(w: World, groupId: string, day: string): SubId | null {
+  if (matesOf(w, groupId, day).length < 2) return null;
+  const owner = w.members.find(m => m.groupId === groupId)!.userId, turn = groupsOf(w, owner).indexOf(groupId);
+  return TEAM_SUBS[(Math.floor(seeded(`team:${day}`)() * TEAM_SUBS.length) + turn) % TEAM_SUBS.length]!;
+}
 export const teamKey = (groupId: string, day: string) => `${groupId}:${day}`;
 
 /** 出ている物を決めて残す */

@@ -40,7 +40,7 @@ create unique index one_active_quest on quests (group_id) where status = 'active
 create table attacks (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   user_id uuid references users on delete set null, day date not null, at timestamptz not null default now(),
-  tier int not null, hits int[] not null, total int not null check (total > 0), guarded boolean not null);
+  tier int not null, hits int[] not null, total int not null check (total > 0), guarded boolean not null, auto boolean not null default false);
 create index on attacks (quest_id, day);
 create table reports (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,

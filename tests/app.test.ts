@@ -104,6 +104,7 @@ describe('まだの人を吊るす', () => {
     expect(viewFor(w, 'a', NOW + 3 * DAY_MS).career.groups[0]!.worst).toBe('b 1回');
   });
   test('全員が毎日記録して負けたら、戦犯なし', () => {
+    w.quests[0]!.hp = w.quests[0]!.maxHp = 9999;      // 余ったAPの自動攻撃で倒れないように
     for (let d = 0; d < w.quests[0]!.days; d++) { advance(w, NOW + d * DAY_MS, high); run('a', meal(), NOW + d * DAY_MS); run('b', meal(), NOW + d * DAY_MS); }
     advance(w, NOW + w.quests[0]!.days * DAY_MS, high);
     expect(w.reports.find(r => r.kind === 'lost' && r.groupId === 'g1')).toMatchObject({ culprit: [], slept: {} });
@@ -116,6 +117,7 @@ describe('戦績と目標', () => {
     const before = viewFor(w, 'a', NOW).career;
     expect(before).toMatchObject({ kills: 1, mvp: 1, hits: 1, killsBy: { [w.quests[0]!.enemyId]: 1 } });
     expect(viewFor(w, 'b', NOW).career).toMatchObject({ kills: 1, mvp: 0, damage: 0 });
+    for (const m of w.members) m.ap = 0;
     advance(w, NOW + 20 * DAY_MS, high);
     expect(w.attacks.length).toBe(0);
     const after = viewFor(w, 'a', NOW + 20 * DAY_MS).career;
@@ -138,8 +140,8 @@ describe('戦績と目標', () => {
 describe('見える範囲', () => {
   test('他人の画面データのどこにも実体重が入らない', () => {
     run('a', { type: 'record.add', input: { kind: 'weight', kg: 71.3 } });
-    run('a', { type: 'record.add', input: { kind: 'weight', kg: 70.9 } });
-    const seen = JSON.stringify(viewFor(w, 'b', NOW));
+    run('a', { type: 'record.add', input: { kind: 'weight', kg: 70.9 } }, NOW + DAY_MS);
+    const seen = JSON.stringify(viewFor(w, 'b', NOW + DAY_MS));
     expect(seen).not.toContain('71.3'); expect(seen).not.toContain('70.9'); expect(seen).toContain('−0.4kg');
   });
   test('隠した記録・消した記録・参加していないグループは見えない', () => {
@@ -191,6 +193,35 @@ describe('討伐', () => {
     expect([questOf(w, 'g1')!.status, ap('g1', 'a')]).toEqual(['lost', 0]);
     advance(w, NOW + 4 * DAY_MS, high);
     expect(questOf(w, 'g1')!.status).toBe('active');
+  });
+});
+
+describe('直す・余ったAP', () => {
+  test('同じ日の体重を直すと、記録は1件のまま。増減は前の日と比べ、いいねも残る', () => {
+    const kg = (n: number, at = NOW) => run('a', { type: 'record.add', input: { kind: 'weight', kg: n } }, at);
+    kg(72); kg(71, NOW + DAY_MS); run('b', { type: 'like.toggle', recordId: w.records[1]!.id }, NOW + DAY_MS);
+    expect(kg(71.5, NOW + DAY_MS)).toMatchObject({ gained: 0, drawn: false });
+    expect(w.records.map(r => [(r.input as any).kg, r.deltaKg])).toEqual([[72, null], [71.5, -0.5]]); expect(w.likes.length).toBeGreaterThan(0);
+  });
+  test('3:50に余ったAPを自動で使う。威力は半分で会心なし、研ぎ石も減らない', () => {
+    run('a', meal()); w.quests[0]!.whet = ['a']; const hp = questOf(w, 'g1')!.hp;
+    advance(w, Date.parse('2026-12-25T03:49:00+09:00'), high); expect(ap('g1', 'a')).toBe(10);
+    advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high); expect(ap('g1', 'a')).toBe(0);
+    const hits = w.attacks.filter(a => a.groupId === 'g1'); expect(hits.length).toBe(10); expect(hits.every(a => a.auto && a.tier < 3 && a.total === 14 && a.day === '2026-12-24')).toBe(true);
+    expect([questOf(w, 'g1')!.hp, questOf(w, 'g1')!.whet]).toEqual([hp - 140, ['a']]);
+    advance(w, Date.parse('2026-12-25T03:55:00+09:00'), high); expect(w.attacks.filter(a => a.groupId === 'g1').length).toBe(10);
+  });
+  test('自動攻撃で倒しても勝ち。残ったAPは次の敵へ持ち越す', () => {
+    run('a', meal()); w.quests[0]!.hp = 1; advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high);
+    expect(w.reports.at(-1)).toMatchObject({ kind: 'won', groupId: 'g1' }); expect(ap('g1', 'a')).toBe(9);
+  });
+  test('自動攻撃では、攻撃のサブクエストは進まない', () => {
+    w.subs['a:g1:2026-12-24'] = { ids: ['attack', 'useup'], got: {} }; run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
+    advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high);
+    expect(viewFor(w, 'a', Date.parse('2026-12-25T03:51:00+09:00')).groups[0]!.subs.filter(s => !s.team && s.got !== null)).toEqual([]);
+  });
+  test('同じ人のグループには、同じ日に別々のみんな用が出る', () => {
+    for (let i = 0; i < 30; i++) { const d = addDays('2026-12-24', i); expect(teamSub(w, 'g1', d)).not.toBe(teamSub(w, 'g2', d)); }
   });
 });
 

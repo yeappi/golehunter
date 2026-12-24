@@ -7,17 +7,26 @@ import { KIND_LABEL } from '../../domain/records.js';
 import { avatar, byDay, esc, icon, time } from '../html.js';
 import { spriteSvg } from '../sprites.js';
 
-type Line = { at: number } & ({ msg: MessageView } | { use: Use } | { rec: FeedItem } | { raid: Raid } | { end: ReportView } | { poke: PokeView });
+type Line = { at: number } & ({ msg: MessageView } | { use: Use } | { recs: FeedItem[] } | { raid: Raid } | { end: ReportView } | { poke: PokeView });
 const GONE = { name: '退出した人', color: '#5a4a48' };
+
+/** 同じ人が続けて記録した分は、1件にまとめる。間に会話や攻撃が入ったら分ける */
+function bundle(lines: Line[]) {
+  for (let i = lines.length - 1; i > 0; i--) {
+    const a = lines[i - 1]!, b = lines[i]!;
+    if ('recs' in a && 'recs' in b && a.recs[0]!.userId === b.recs[0]!.userId && b.at - a.at < 30 * 60_000 && dayKey(a.at) === dayKey(b.at)) { a.recs.push(...b.recs); lines.splice(i, 1); }
+  }
+}
 
 /** all が false なら記録と攻撃だけを、新しい順に出す（みんなの記録）。
  *  会話の中に、仲間の記録・攻撃・決着も流す。会話より小さく出して、埋もれさせない */
 export function chatBody(g: GroupView, me: string, today: string, openId: string | null, all = true): string {
   const who = (id: string) => g.members.find(x => x.id === id) ?? { id, ...GONE };
-  const lines: Line[] = [...g.feed.map(rec => ({ at: rec.at, rec })), ...g.raids.map(raid => ({ at: raid.at, raid }))];
+  const lines: Line[] = [...g.feed.map(rec => ({ at: rec.at, recs: [rec] })), ...g.raids.map(raid => ({ at: raid.at, raid }))];
   if (all) lines.push(...g.messages.map(msg => ({ at: msg.at, msg })), ...g.uses.map(use => ({ at: use.at, use })), ...g.pokes.map(poke => ({ at: poke.at, poke })),
     ...g.reports.filter(r => r.kind !== 'day').map(end => ({ at: end.at, end })));
   lines.sort((a, b) => all ? a.at - b.at : b.at - a.at);
+  if (all) bundle(lines);
   if (!lines.length) return `<div class="empty"><p>まだ何もありません。記録すると、ここに流れます。</p></div>`;
 
   const act = (userId: string, at: number, tag: string, text: string, end: string, cls = '', does = '') => { const u = who(userId);
@@ -33,13 +42,16 @@ export function chatBody(g: GroupView, me: string, today: string, openId: string
   };
   return `<div class="messages ${all ? '' : 'log'}">${byDay(lines, l => dayKey(l.at), today, (l, prev) => {
     if ('msg' in l) return message(l.msg, prev && 'msg' in prev ? prev.msg : null);
-    if ('raid' in l) return act(l.raid.userId, l.at, '攻撃', `${esc(l.raid.enemyName)}に${l.raid.count > 1 ? `${l.raid.count}回で` : ''}<b>${l.raid.total}</b>ダメージ`, '', 'raid');
+    if ('raid' in l) return act(l.raid.userId, l.at, l.raid.auto ? '自動攻撃' : '攻撃', `${esc(l.raid.enemyName)}に${l.raid.count > 1 ? `${l.raid.count}回で` : ''}<b>${l.raid.total}</b>ダメージ`, '', 'raid');
     if ('poke' in l) return act(l.poke.from, l.at, '煽り', `${esc(who(l.poke.to).name)}へ「${esc(l.poke.text)}」`, '', 'poke');
     if ('use' in l) return act(l.use.userId, l.at, 'アイテム', `${itemName(l.use)}を使った……${l.use.ok ? `<b>成功！</b>${ITEMS[l.use.kind].done}` : '失敗'}`, '', `use ${l.use.ok ? 'ok-use' : ''}`);
     if ('end' in l) return `<div class="act end is-${l.end.kind}">${spriteSvg(l.end.enemyId, 2)}<p><b>${esc(l.end.enemyName)}${l.end.kind === 'won' ? 'を倒した！' : 'に逃げられた'}</b>${l.end.mvp.length ? `<span>MVP ${l.end.mvp.map(id => esc(who(id).name)).join('・')}</span>` : ''}${l.end.culprits.length ? `<span class="guilty">戦犯 ${l.end.culprits.map(esc).join('・')}</span>` : ''}</p></div>`;
-    const f = l.rec, label = KIND_LABEL[f.kind];
-    return act(f.userId, f.at, label, esc(f.text), f.mine ? (f.likes ? `<span class="like still" aria-label="いいね ${f.likes}">${icon.heart}${f.likes}</span>` : '')
-      : `<button class="like ${f.liked ? 'on' : ''}" data-do="like" data-id="${f.id}" aria-pressed="${f.liked}" aria-label="${esc(who(f.userId).name)}の${label}にいいね ${f.likes}">${icon.heart}${f.likes || ''}</button>`, f.woke ? 'woke' : '', f.woke ? ' 起きた！' : '');
+    const heart = (f: FeedItem) => f.mine ? (f.likes ? `<span class="like still" aria-label="いいね ${f.likes}">${icon.heart}${f.likes}</span>` : '')
+      : `<button class="like ${f.liked ? 'on' : ''}" data-do="like" data-id="${f.id}" aria-pressed="${f.liked}" aria-label="${esc(who(f.userId).name)}の${KIND_LABEL[f.kind]}にいいね ${f.likes}">${icon.heart}${f.likes || ''}</button>`;
+    const [f] = l.recs as [FeedItem, ...FeedItem[]], woke = l.recs.some(x => x.woke);
+    if (l.recs.length === 1) return act(f.userId, f.at, KIND_LABEL[f.kind], esc(f.text), heart(f), woke ? 'woke' : '', woke ? ' 起きた！' : '');
+    const u = who(f.userId);
+    return `<div class="act pack ${woke ? 'woke' : ''}">${avatar(u)}<div><p><b>${esc(u.name)}${woke ? ' 起きた！' : ''}</b><time>${time(f.at)}</time></p>${l.recs.map(x => `<div class="one"><span class="tag">${KIND_LABEL[x.kind]}</span><span>${esc(x.text)}</span>${heart(x)}</div>`).join('')}</div></div>`;
   })}</div>`;
 }
 
