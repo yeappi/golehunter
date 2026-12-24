@@ -1,18 +1,20 @@
-import { TASKS, POKES, SOLO_SUBS, type ReadId, type SubId } from '../config.js';
+import { TASKS, PLACES, POKES, SOLO_SUBS, type PlaceId, type ReadId, type SubId } from '../config.js';
 import { dayKey, dayStart } from '../domain/day.js';
 import { cardOf, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake } from '../domain/points.js';
-import { actChance, daysLeft, enemyOf, isGuarded } from '../domain/quest.js';
+import { actChance, daysLeft, enemyOf, gaugeParts, isGuarded } from '../domain/quest.js';
 import { KIND_LABEL, publicText, type RecordKind } from '../domain/records.js';
 import { itemDays, itemName, type Item } from '../domain/items.js';
 import { walletOf } from './find.js';
 import { progress, replyTo, sleeperOf, soloSubs, teamKey, teamSub } from './subs.js';
-import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Use, type User, type World } from './world.js';
+import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type User, type World } from './world.js';
 
 export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
 /** サブクエスト。got は達成した時のコイン（みんな用は0）で、まだなら null */
 export interface SubView { id: SubId; team: boolean; now: number; need: number; got: number | null }
+/** 強攻撃。todo: じぶんの承認を待っている */
+export interface StrongView extends Strong { left: number; mine: boolean; todo: boolean }
 /** 会話の1件。about は返事をした記録の、見せてよい文章 */
 export interface MessageView extends Message { about: string | null }
 /** 続けて行った攻撃をまとめたもの */
@@ -22,11 +24,12 @@ export interface MemberView extends User { ap: number; active: boolean; damageTo
 export interface QuestView {
   id: string; enemyId: string; enemyName: string; hp: number; maxHp: number; status: 'active' | 'won' | 'lost';
   daysLeft: number; guarded: boolean; menace: boolean; stars: number;
+  place: PlaceId; parts: number;   // 戦場とゲージの本数
   asleep: boolean; whetted: boolean;   // 今夜は動かない／じぶんの次の攻撃が会心
 }
 export interface ReportView extends Report { enemyId: string; enemyName: string; sleepers: string; culprits: string[]; mvps: string[] }   // 名前にしたもの
 export interface GroupView {
-  id: string; name: string; members: MemberView[]; messages: MessageView[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[]; uses: Use[];
+  id: string; name: string; members: MemberView[]; messages: MessageView[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[]; uses: Use[]; strongs: StrongView[]; strong: StrongView | null;   // strong: いま承認を待っているもの
   subs: SubView[]; sleeper: User | null; reply: { recordId: string; from: User; text: string } | null;   // 応援と返事の相手
   quest: QuestView | null; attacks: Attack[]; reports: ReportView[];
   unread: Record<'battle' | 'chat', number> & { moved: boolean };   // moved: 会話以外に、新しい記録がある
@@ -35,6 +38,7 @@ export interface GroupView {
 export type NoticeView = { id: string; at: number; groupId: string; groupName: string } & (
   | { kind: 'like' | 'react' | 'poke'; from: User; text: string; reaction: string }
   | { kind: 'mention'; from: User; text: string; reply: boolean }
+  | { kind: 'strong'; from: User; strong: StrongView; waited: string }
   | { kind: 'expire'; text: string } | { kind: 'team' }
   | { kind: 'report'; report: ReportView });
 export interface CareerView {
@@ -54,6 +58,7 @@ export interface AppView {
 function raidsOf(attacks: Attack[], nameOf: (questId: string) => string): Raid[] {
   const raids: Raid[] = [], latest = new Map<string, Raid>();
   for (const a of attacks) {
+    if (a.strong) continue;                     // 強攻撃は、引いた時の行に結果を出す
     const auto = !!a.auto, last = latest.get(a.userId);
     if (last && last.auto === auto && last.questId === a.questId && last.day === a.day && a.at - last.at < 10 * 60_000) { last.count++; last.total += a.total; last.at = a.at; continue; }
     const raid = { questId: a.questId, enemyName: nameOf(a.questId), userId: a.userId, at: a.at, day: a.day, count: 1, total: a.total, auto };
@@ -93,8 +98,10 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     });
     const readAt = (c: ReadId) => w.reads[`${userId}:${g.id}:${c}`] ?? 0;
     const fresh = (list: { at: number; userId?: string }[], c: ReadId) => list.filter(x => x.at > readAt(c) && x.userId !== userId).length;
+    const strongs = w.strongs.filter(s => s.groupId === g.id && s.status !== 'gone' && s.at >= joinedAt).map((s): StrongView => ({ ...s, left: Math.max(0, s.need - s.ok.length), mine: s.userId === userId, todo: s.status === 'wait' && s.userId !== userId && !s.ok.includes(userId) }));
+    const strong = strongs.find(s => s.status === 'wait') ?? null;
     return {
-      id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName), uses: w.uses.filter(u => u.groupId === g.id && u.at >= joinedAt),
+      strongs, strong, id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName), uses: w.uses.filter(u => u.groupId === g.id && u.at >= joinedAt),
       subs, sleeper: asleep ? userOf(asleep) : null, reply: said && { recordId: said.id, from: userOf(said.userId), text: publicText(said.input, said.deltaKg) },
       pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
       members: ids.map(m => { const t = w.tallies.find(x => x.groupId === g.id && x.userId === m.userId);
@@ -102,9 +109,10 @@ export function viewFor(w: World, userId: string, now: number): AppView {
         active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) }; }),
       quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status, stars: enemyOf(q).stars,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
+        place: q.place ?? PLACES[[...q.id].reduce((n, c) => n + c.charCodeAt(0), 0) % PLACES.length]!, parts: gaugeParts(enemyOf(q)),
         asleep: q.sleepDay === today, whetted: !!q.whet?.includes(userId),
         menace: q.status === 'active' && q.sleepDay !== today && actChance(missedOf(w, g.id, today)) >= 0.5 },
-      unread: { chat: fresh(messages, 'chat'), moved: Math.min(fresh(feed, 'chat'), fresh(feed, 'log')) > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },
+      unread: { chat: fresh(messages, 'chat'), moved: Math.min(fresh(feed, 'chat'), fresh(feed, 'log')) > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') + (strong?.todo ? 1 : 0) },
     };
   });
 
@@ -123,6 +131,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     ...groups.flatMap(g => g.pokes.filter(p => p.to === userId).map((p): NoticeView => ({ id: p.id, at: p.at, groupId: g.id, groupName: g.name, kind: 'poke', from: userOf(p.from), text: p.text, reaction: '' }))),
     ...groups.flatMap(g => g.messages.filter(m => m.to === userId).map((m): NoticeView => ({ id: m.id, at: m.at, groupId: g.id, groupName: g.name, kind: 'mention', from: userOf(m.userId), text: m.text, reply: m.re !== undefined }))),
     ...groups.flatMap((g): NoticeView[] => { const at = w.teamDone[teamKey(g.id, today)]; return at ? [{ id: `team:${g.id}:${today}`, at, groupId: g.id, groupName: g.name, kind: 'team' }] : []; }),
+    ...groups.flatMap(g => g.strongs.filter(s => !s.mine || s.status !== 'wait').map((s): NoticeView => ({ id: s.id, at: s.mine ? s.endAt! : s.at, groupId: g.id, groupName: g.name, kind: 'strong', from: userOf(s.userId), strong: s, waited: s.waited.map(nameOf).join('と') }))),
     ...(dying.length ? [{ id: `expire:${today}`, at: dayStart(today), groupId: '', groupName: 'アイテム', kind: 'expire', text: dying.map(itemName).join('、') } satisfies NoticeView] : []),
     ...groups.flatMap(g => g.reports.map((r): NoticeView => ({ id: r.id, at: r.at, groupId: g.id, groupName: g.name, kind: 'report', report: r }))),
   ].sort((a, b) => b.at - a.at).slice(0, 80);

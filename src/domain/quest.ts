@@ -1,4 +1,4 @@
-import { CONFIG, ENEMIES, type EnemyAction, type EnemyDef } from '../config.js';
+import { CONFIG, ENEMIES, PLACES, type EnemyAction, type EnemyDef, type PlaceId } from '../config.js';
 import { addDays, diffDays } from './day.js';
 import { between, pickWeighted, type Rng } from './rng.js';
 
@@ -13,8 +13,9 @@ export interface Quest {
   dayCuts: number;
   sleepDay?: string;              // 眠り薬が効いている日。その日の締めでは動かない
   whet?: string[];                // 次の攻撃が会心になる人
+  place?: PlaceId;                // 戦場
 }
-export interface AttackResult { tier: number; hits: number[]; total: number; guarded: boolean; auto?: boolean }
+export interface AttackResult { tier: number; hits: number[]; total: number; guarded: boolean; auto?: boolean; strong?: boolean }   // tier: 0弱 1中 2強 3会心 4強攻撃
 export interface EnemyTurn { day: string; action: EnemyAction | null; amount: number; drugged?: boolean }   // drugged: 眠り薬で動かなかった
 
 export const enemyOf = (q: Pick<Quest, 'enemyId'>): EnemyDef => ENEMIES.find(e => e.id === q.enemyId)!;
@@ -31,6 +32,19 @@ export const isGuarded = (q: Quest, today: string) => diffDays(q.startDay, today
 
 /** 敵が動く確率。やらなかったカードの敵ptが多いほど上がる */
 export const actChance = (missed: number) => CONFIG.enemyActChance.find(r => missed <= r.upTo)!.chance;
+
+export const pickPlace = (rng: Rng, last?: PlaceId): PlaceId => pickWeighted(rng, PLACES.filter(p => p !== last), () => 1);
+/** ゲージの本数。体力の多い敵ほど多い。人数では変わらない */
+export const gaugeParts = (enemy: EnemyDef) => Math.min(5, Math.max(2, Math.round(enemy.hp / CONFIG.gaugePer)));
+/** 何段目まで進むか。結果が決まった後の見せ方で、段が進むほど強い攻撃の割合が高い */
+export const stepsOf = (tier: number, rng: Rng): number => 1 + pickWeighted(rng, [0, 1, 2, 3], i => CONFIG.steps[Math.min(tier, 3)]![i]!);
+/** 承認が要る人数。引いた人は数えない */
+export const approvalsFor = (members: number) => Math.ceil((members - 1) * CONFIG.strong.need);
+/** 承認がそろった強攻撃 */
+export function strongAttack(q: Quest, today: string, rng: Rng): { quest: Quest; result: AttackResult } {
+  const guarded = isGuarded(q, today), total = Math.round(between(rng, CONFIG.strong.min, CONFIG.strong.max) * (guarded ? CONFIG.guard.damageRate : 1)), hp = Math.max(0, q.hp - total);
+  return { quest: { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null }, result: { tier: 4, hits: [total], total, guarded, strong: true } };
+}
 
 /** 敵を入れ替える。減らしたHPの割合と残り日数はそのまま */
 export function swapEnemy(q: Quest, rng: Rng): Quest {

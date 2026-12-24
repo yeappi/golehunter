@@ -3,7 +3,7 @@ import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
 import { cardOf, missedShare, rollAp, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { itemDays, isGraded, lastDay, mergeable, rollPrize, succeeds, type Item, type Wallet } from '../domain/items.js';
-import { attack, daysLeft, isGuarded, newQuest, settle, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
+import { approvalsFor, attack, daysLeft, isGuarded, newQuest, pickPlace, settle, strongAttack, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
 import type { Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
@@ -41,6 +41,9 @@ export interface Report {
 }
 /** 煽り。line は config の POKES の番号 */
 export interface Poke { id: string; groupId: string; from: string; to: string; line: number; at: number; day: string }
+/** 偶然出た強攻撃。ok がそろうと発動する。gone は承認を待つ間に戦いが終わったもの */
+export interface Strong { id: string; groupId: string; questId: string; userId: string; day: string; at: number; need: number; ok: string[];
+  status: 'wait' | 'fired' | 'missed' | 'gone'; endAt: number | null; total: number; waited: string[] }   // waited: 不発の時、承認していなかった人
 /** アイテムを使った記録。会話に流す */
 export interface Use { id: string; groupId: string; userId: string; questId: string; at: number; kind: ItemKind; grade: number | null; ok: boolean }
 export interface World {
@@ -52,14 +55,14 @@ export interface World {
   quests: Quest[]; attacks: Attack[]; reports: Report[];
   pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
   reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
-  wallets: Record<string, Wallet>; uses: Use[];
+  wallets: Record<string, Wallet>; uses: Use[]; strongs: Strong[];
   subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
   teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], subs: {}, teamDone: {}, done: [] });
+  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], strongs: [], subs: {}, teamDone: {}, done: [] });
 
 const memberOf = (w: World, groupId: string, userId: string) => {
   const m = w.members.find(x => x.groupId === groupId && x.userId === userId);
@@ -85,7 +88,8 @@ export const missedOf = (w: World, groupId: string, day: string) => missedShare(
 
 export function startQuest(w: World, groupId: string, day: string, rng: Rng) {
   const members = w.members.filter(m => m.groupId === groupId).length;
-  w.quests.push(newQuest({ id: newId(w, 'q'), groupId }, members, day, rng));
+  const last = questOf(w, groupId)?.place;
+  w.quests.push({ ...newQuest({ id: newId(w, 'q'), groupId }, members, day, rng), place: pickPlace(rng, last) });
 }
 
 function damageBy(w: World, questId: string, day: string | null) {
@@ -117,7 +121,7 @@ function countResult(w: World, r: Report) {
 }
 /** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
 export function upgrade(w: World): World {
-  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.subs ??= {}; w.teamDone ??= {};
+  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.strongs ??= []; w.subs ??= {}; w.teamDone ??= {};
   for (const r of w.reports) { r.asleep ??= []; r.culprit ??= []; }
   if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
   for (const t of w.tallies) { t.guilty ??= 0; t.slept ??= 0; }
@@ -135,6 +139,13 @@ function report(w: World, q: Quest, kind: Report['kind'], day: string, at: numbe
   w.reports.push(r); countResult(w, r);
 }
 
+/** 承認がそろわなかった強攻撃を消す */
+function missStrongs(w: World, at: number) {
+  for (const s of w.strongs) if (s.status === 'wait') {
+    s.status = questOf(w, s.groupId)?.id === s.questId && questOf(w, s.groupId)!.status === 'active' ? 'missed' : 'gone'; s.endAt = at;
+    s.waited = w.members.filter(m => m.groupId === s.groupId && m.userId !== s.userId && m.joinedAt <= at && !s.ok.includes(m.userId)).map(m => m.userId);
+  }
+}
 /** 余ったAPで自動攻撃する。自分で殴るより弱く、研ぎ石は使わない */
 function autoStrike(w: World, at: number, rng: Rng) {
   const day = dayKey(at);
@@ -146,11 +157,11 @@ function autoStrike(w: World, at: number, rng: Rng) {
 }
 /** 攻撃の結果を書き込む */
 function strike(w: World, q: Quest, m: Member, day: string, at: number, { quest, result }: ReturnType<typeof attack>): Attack {
-  m.ap -= CONFIG.attackCost;
+  if (!result.strong) m.ap -= CONFIG.attackCost;
   w.quests[w.quests.indexOf(q)] = quest;
   const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: m.userId, day, at };
   w.attacks.push(a); countAttack(w, a);
-  if (quest.status === 'won') report(w, quest, 'won', day, at, null);
+  if (quest.status === 'won') { report(w, quest, 'won', day, at, null); for (const s of w.strongs) if (s.questId === q.id && s.status === 'wait') { s.status = 'gone'; s.endAt = at; } }
   return a;
 }
 
@@ -158,7 +169,7 @@ function strike(w: World, q: Quest, m: Member, day: string, at: number, { quest,
 export function advance(w: World, now: number, rng: Rng, between: (w: World, from: number, to: number) => void = () => {}): void {
   for (;;) {
     const today = addDays(dayKey(w.advancedAt), 1), at = dayStart(today), auto = at - CONFIG.auto.minutesBefore * 60_000;
-    if (w.advancedAt < auto && now >= auto) { between(w, w.advancedAt, auto); w.advancedAt = auto; autoStrike(w, auto, rng); }
+    if (w.advancedAt < auto && now >= auto) { between(w, w.advancedAt, auto); w.advancedAt = auto; missStrongs(w, auto); autoStrike(w, auto, rng); }
     if (now < at) break;
     between(w, w.advancedAt, at);
     for (const g of w.groups) {
@@ -190,7 +201,7 @@ function trim(w: World, today: string) {
   for (const k of Object.keys(w.subs)) if (!live(k)) delete w.subs[k];
   for (const k of Object.keys(w.teamDone)) if (!live(k)) delete w.teamDone[k];
   for (const b of Object.values(w.wallets)) b.items = b.items.filter(i => itemDays(i, today) > 0);
-  w.uses = w.uses.slice(-200);
+  w.uses = w.uses.slice(-200); w.strongs = w.strongs.slice(-60);
   w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300); w.pokes = w.pokes.slice(-300);
 }
 
@@ -313,7 +324,26 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const hit = attack(q, day, rng, q.whet?.includes(actor) ? 'critical' : 'normal');
       if (hit.quest.whet) hit.quest.whet = hit.quest.whet.filter(u => u !== actor);
       const a = strike(w, q, m, day, now, hit);
+      // 強攻撃は攻撃のたびに偶然出る。1つ待っている間は出ない
+      const members = w.members.filter(x => x.groupId === q.groupId && x.joinedAt <= now).length;
+      if (hit.quest.status === 'active' && members > 1 && !w.strongs.some(x => x.groupId === q.groupId && x.status === 'wait') && rng() < CONFIG.strong.chance)
+        w.strongs.push({ id: newId(w, 's'), groupId: q.groupId, questId: q.id, userId: actor, day, at: now, need: approvalsFor(members), ok: [], status: 'wait', endAt: null, total: 0, waited: [] });
       return { type: 'attack', attack: a, hpBefore: q.hp };
+    }
+    case 'strong.approve': {
+      const s = w.strongs.find(x => x.id === cmd.strongId); if (!s) throw new Rejected('強攻撃が見つかりません');
+      memberOf(w, s.groupId, actor);
+      const q = questOf(w, s.groupId);
+      if (s.status !== 'wait' || q?.id !== s.questId || q.status !== 'active') throw new Rejected('この強攻撃はもう終わっています');
+      if (s.userId === actor) throw new Rejected('自分の強攻撃は承認できません');
+      if (!isAwake(w.grants, actor, day)) throw new Rejected('今日の記録をすると承認できます');
+      if (s.ok.includes(actor)) throw new Rejected('もう承認しています');
+      s.ok.push(actor);
+      if (s.ok.length < s.need) return { type: 'approve', attack: null, hpBefore: q.hp };
+      s.status = 'fired'; s.endAt = now;
+      const a = strike(w, q, memberOf(w, s.groupId, s.userId), day, now, strongAttack(q, day, rng));
+      s.total = a.total;
+      return { type: 'approve', attack: a, hpBefore: q.hp };
     }
     case 'quest.next': {
       memberOf(w, cmd.groupId, actor);

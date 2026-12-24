@@ -35,13 +35,20 @@ create table quests (
   enemy_id text not null, members int not null check (members > 0), start_day date not null, days int not null check (days > 0),
   max_hp int not null, hp int not null check (hp between 0 and max_hp), status text not null default 'active' check (status in ('active', 'won', 'lost')),
   ended_day date, processed_days int not null default 0, guard_until int not null default 0, day_cuts int not null default 0,
-  sleep_day date, whet uuid[] not null default '{}');   -- 眠り薬が効く日、次の攻撃が会心になる人
+  sleep_day date, whet uuid[] not null default '{}', place text not null default 'alley');   -- 眠り薬が効く日、次の攻撃が会心になる人
 create unique index one_active_quest on quests (group_id) where status = 'active';
 create table attacks (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   user_id uuid references users on delete set null, day date not null, at timestamptz not null default now(),
-  tier int not null, hits int[] not null, total int not null check (total > 0), guarded boolean not null, auto boolean not null default false);
+  tier int not null, hits int[] not null, total int not null check (total > 0), guarded boolean not null, auto boolean not null default false, strong boolean not null default false);
 create index on attacks (quest_id, day);
+-- 強攻撃。偶然出て、仲間の承認がそろうと発動する
+create table strongs (
+  id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, quest_id uuid not null references quests on delete cascade,
+  user_id uuid not null references users on delete cascade, day date not null, at timestamptz not null default now(), need int not null check (need > 0),
+  status text not null default 'wait' check (status in ('wait', 'fired', 'missed', 'gone')), end_at timestamptz, total int not null default 0, waited uuid[] not null default '{}');
+create unique index one_waiting_strong on strongs (group_id) where status = 'wait';
+create table approvals (strong_id uuid references strongs on delete cascade, user_id uuid references users on delete cascade, at timestamptz not null default now(), primary key (strong_id, user_id));
 create table reports (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   day date not null, at timestamptz not null default now(), kind text not null check (kind in ('day', 'won', 'lost')), turn jsonb, damage jsonb not null, mvp uuid[] not null,
@@ -97,7 +104,7 @@ revoke all on function in_group(uuid), shares_group(uuid), reaches_me(uuid, time
 grant execute on function in_group(uuid), shares_group(uuid), reaches_me(uuid, timestamptz), can_see_record(uuid) to authenticated;
 
 do $$ declare t text; begin
-  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','reports','reads','notices','notice_reads','goals','pokes','tallies','commands','wallets','items','seals','sub_quests','team_subs','item_uses'] loop
+  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','strongs','approvals','reports','reads','notices','notice_reads','goals','pokes','tallies','commands','wallets','items','seals','sub_quests','team_subs','item_uses'] loop
     execute format('alter table golehunter.%I enable row level security', t);
   end loop;
 end $$;
@@ -112,6 +119,8 @@ create policy see on reactions for select to authenticated using (exists (select
 create policy see on likes for select to authenticated using (in_group(group_id) and can_see_record(record_id));
 create policy see on quests for select to authenticated using (in_group(group_id));
 create policy see on attacks for select to authenticated using (in_group(group_id));
+create policy see on strongs for select to authenticated using (in_group(group_id));
+create policy see on approvals for select to authenticated using (exists (select 1 from strongs s where s.id = strong_id));
 create policy see on reports for select to authenticated using (in_group(group_id));
 create policy own on reads for select to authenticated using (user_id = (select auth.uid()));
 create policy own on notices for select to authenticated using (to_user = (select auth.uid()));

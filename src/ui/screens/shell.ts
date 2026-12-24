@@ -20,7 +20,7 @@ export const railHtml = (v: AppView, room: string | null) => `<button data-do="e
 
 const NOTE: Partial<Record<TabId, string>> = { chat: 'じぶんだけに届く', me: 'ここの数字はじぶんだけに見える' };
 export function headHtml(tab: TabId, g: GroupView | null): string {
-  if (g && tab === 'battle') return `<button class="back" data-do="back" aria-label="戻る">${icon.back}</button><h1>${esc(g.name)}</h1>`;
+  if (g && tab === 'battle') return `<button class="back" data-do="back" aria-label="戻る">${icon.back}</button><h1>${esc(g.name)}</h1><span class="left">${questState(g)}</span>`;
   if (g) return `<h1>${esc(g.name)}</h1><small>今日うごいた ${g.members.filter(m => m.active).length} / ${g.members.length}人</small>`;
   return `<h1>${tab === 'chat' ? '通知' : TABS.find(t => t.id === tab)!.name}</h1>${NOTE[tab] ? `<small>${NOTE[tab]}</small>` : ''}`;
 }

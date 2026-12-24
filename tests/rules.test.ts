@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { CONFIG, ENEMIES } from '../src/config';
 import { addDays, dayKey, dayStart } from '../src/domain/day';
 import { cardOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
-import { actChance, newQuest, settle } from '../src/domain/quest';
+import { actChance, approvalsFor, gaugeParts, newQuest, pickPlace, settle, stepsOf } from '../src/domain/quest';
 import { seeded } from '../src/domain/rng';
 import { rollPrize } from '../src/domain/items';
 import { problemOf, publicText } from '../src/domain/records';
@@ -83,4 +83,16 @@ test('食事は量だけでも、昔の文章だけの記録でも読める', ()
 test('仲間向けの文章に実体重は出ない', () => {
   expect(publicText({ kind: 'weight', kg: 71.3 }, -0.3)).toBe('前回から −0.3kg');
   expect(publicText({ kind: 'weight', kg: 71.3 }, null)).not.toContain('71');
+});
+
+test('ステップは段が多いほど強い攻撃の割合が高く、4段目は会心だけ', () => {
+  const rng = seeded('step'), odds = [3000, 4500, 2000, 500], n = [0, 0, 0, 0, 0], good = [0, 0, 0, 0, 0];
+  odds.forEach((count, tier) => { for (let i = 0; i < count; i++) { const s = stepsOf(tier, rng); n[s]!++; if (tier >= 2) good[s]!++; } });
+  const rate = [1, 2, 3, 4].map(s => good[s]! / n[s]!); expect(rate).toEqual([...rate].sort((a, b) => a - b));
+  for (let i = 0; i < 500; i++) for (const t of [0, 1, 2]) expect(stepsOf(t, rng)).toBeLessThan(4);
+});
+test('戦場は前と違う所になる。ゲージは敵の体力で2〜5本', () => {
+  const rng = seeded('place'); let last = pickPlace(rng); for (let i = 0; i < 300; i++) { const next = pickPlace(rng, last); expect(next).not.toBe(last); last = next; }
+  expect(Object.fromEntries(ENEMIES.map(e => [e.id, gaugeParts(e)]))).toEqual({ moth: 3, daruma: 5, ghost: 4, gold: 2 } as any);
+  expect([2, 3, 4, 5].map(approvalsFor)).toEqual([1, 1, 2, 2]);
 });

@@ -7,6 +7,9 @@ import { turnText } from './battle.js';
 const parts = (n: NoticeView): [face: string, title: string, text: string] => {
   if (n.kind === 'poke') return [avatar(n.from), `${esc(n.from.name)}に煽られた`, `「${esc(n.text)}」`];
   if (n.kind === 'mention') return [avatar(n.from), `${esc(n.from.name)}${n.reply ? 'から返事' : 'が応援してる'}`, esc(n.text)];
+  if (n.kind === 'strong') { const s = n.strong, who = esc(n.from.name);
+    return [avatar(n.from), s.status === 'fired' ? `${s.mine ? 'じぶん' : who}の強攻撃が決まった` : s.status === 'missed' ? `${s.mine ? 'じぶん' : who}の強攻撃が不発` : `${who}が強攻撃を引いた`,
+      s.status === 'fired' ? `${s.total}ダメージ` : s.status === 'missed' ? `${esc(n.waited)}の承認待ちだった` : s.todo ? `あと${s.left}人。承認しよう` : `承認ずみ。あと${s.left}人`]; }
   if (n.kind === 'team') return [`<span class="foe-face gold">${icon.ticket}</span>`, 'みんなのサブクエスト達成', 'ガチャ券を1枚もらった'];
   if (n.kind === 'expire') return [`<span class="foe-face gold">${icon.bag}</span>`, 'アイテムが今夜で消える', `${esc(n.text)}。使うか、合成しよう`];
   if (n.kind !== 'report') return [`${avatar(n.from)}<i>${n.kind === 'like' ? icon.heart : ''}</i>`, `${esc(n.from.name)}が${n.kind === 'like' ? 'いいね' : `「${esc(n.reaction)}」`}`, esc(n.text)];
@@ -17,6 +20,6 @@ const parts = (n: NoticeView): [face: string, title: string, text: string] => {
 /** since より後に届いたものを光らせる。押すと、その場所へ移る */
 export const noticeBody = (v: AppView, since: number) => v.notices.length ? `<div class="notices">${byDay(v.notices, n => dayKey(n.at), v.today, n => {
   const [face, title, text] = parts(n);
-  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' || n.kind === 'mention' && !n.reply || n.kind === 'team' ? 'record' : n.kind === 'report' || n.kind === 'expire' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
+  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' || n.kind === 'mention' && !n.reply || n.kind === 'team' ? 'record' : n.kind === 'report' || n.kind === 'expire' || n.kind === 'strong' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
     <span class="face">${face}</span><span class="talk"><b>${title}</b><small>${text}</small><small class="where">${esc(n.groupName)}・${time(n.at)}</small></span></button>`;
 })}</div>` : '<div class="empty"><p>まだ何も届いていません。いいねや敵の動きが、ここに届きます。</p></div>';

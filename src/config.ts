@@ -30,6 +30,11 @@ export const CONFIG = {
     { upTo: 0.85, chance: 0.55 },
     { upTo: 1, chance: 0.75 },
   ],
+  // 偶然出る強攻撃。仲間の承認がそろうと発動し、3:50までにそろわなければ不発。need は引いた人以外のうちの割合
+  strong: { chance: 0.02, min: 90, max: 110, need: 0.5 },
+  // 攻撃のステップアップ。威力の段階ごとの、1〜4段目で止まる割合。4段目は会心だけ
+  steps: [[60, 30, 10, 0], [30, 45, 25, 0], [10, 30, 60, 0], [25, 0, 0, 75]] as const,
+  gaugePer: 156,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
   heal: { heal10: 27, heal20: 54 },   // 1人あたりの回復量
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
@@ -62,6 +67,9 @@ export type PageId = keyof typeof PAGES;
 /** 空腹チェックで例に出す食べ物 */
 export const HUNGER_FOODS = ['ゆで卵', 'かまぼこ', '冷奴', 'アボカド', 'バナナ', '納豆'] as const;
 export const ACTIVITY_LEVELS = ['ほぼ寝てた', '座りが多め', '外出・家事', '立ち仕事・移動多め', '一日中動いた'] as const;
+/** 戦場。敵が出るたびに選び、直前と同じ場所は続けない。絵は ui/places.ts */
+export const PLACES = ['alley', 'roof', 'tatami', 'station', 'stall', 'works', 'forest', 'cave', 'volcano', 'snow', 'swamp', 'temple', 'desert', 'shrine'] as const;
+export type PlaceId = (typeof PLACES)[number];
 /** 食事の量。食べたカロリーは自分では当てにくいので、感覚で選ぶ */
 export const MEAL_SIZES = [['ひとくち', 'うまい棒'], ['おやつ', '菓子パン'], ['軽め', 'おにぎり'], ['ふつう', '定食'], ['多め', 'ラーメン'], ['がっつり', '特盛丼'], ['食べ放題', '焼肉']] as const;
 export const NO_MEAL = '食べてない';
@@ -100,8 +108,8 @@ export interface EnemyDef {
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 390, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 660, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 520, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 250, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 470, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 790, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 625, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 300, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];

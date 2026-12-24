@@ -3,7 +3,7 @@
 ```
 ui/       画面と演出。計算も抽選もしない
   screens/  shell（上・帯・チャットの左端・下タブ） / lists（討伐の入口） / battle / notice（通知） / team（チームの入口・メンバー・これまでの戦い） / chat / tasks（記録カード） / subs（サブクエスト） / items（ガチャと持ち物） / stats（戦績） / me
-  reveal（カードの開封）・use（アイテムの演出）・sparks（火花）・sound（合成音）
+  reveal（カードの開封）・battle（戦闘の演出）・places（戦場の絵）・use（アイテムの演出）・sparks（火花）・sound（合成音）
 data/     backend.ts … 画面から見たサーバーの形
   local/    ブラウザ内の仮サーバーと、仮の仲間（mates.ts）
 app/      find（探す小さな関数）・subs（サブクエストの進み具合と報酬）

@@ -45,6 +45,12 @@ export const sfx = {
   up: (rank: number) => { noise(900, 7000, 0.22, 0.2); [0, 4, 7].forEach((s, i) => tone(note(s + rank * 3), note(s + rank * 3), 0.2, 0.22, 'square', i * 0.045)); },
   open: (ap: number) => { tone(150, 38, 0.32, 0.9, 'sine'); noise(6000, 300, 0.35, 0.4); (ap >= 5 ? [0, 4, 7, 12] : [0, 7]).forEach((s, i) => tone(note(s), note(s), 0.4, 0.24, 'triangle', 0.03 + i * 0.06)); },
   jackpot: () => { tone(120, 28, 0.8, 1, 'sine'); noise(9000, 200, 0.9, 0.5); [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => { tone(note(s), note(s), 0.55, 0.22, 'square', 0.05 + i * 0.07); tone(note(s + 12), note(s + 12), 0.5, 0.12, 'triangle', 0.08 + i * 0.07); }); },
+  hit: (g: number) => { noise(5000 - g * 900, 300, 0.07 + g * 0.07, 0.3 + g * 0.12); tone(190 - g * 34, 40, 0.1 + g * 0.12, 0.5 + g * 0.15, 'sine'); },
+  step: (s: number) => { [0, 7].forEach((k, i) => tone(note(k + s * 3 - 12), note(k + s * 3 - 12), 0.16, 0.2, 'square', i * 0.04)); tone(80, 45, 0.18, 0.5, 'sine'); },
+  crit: () => { tone(110, 24, 0.9, 1, 'sine'); noise(9000, 120, 0.9, 0.65); [0, 7, 12, 19].forEach((k, i) => tone(note(k), note(k), 0.5, 0.2, 'square', 0.06 + i * 0.06)); },
+  hush: () => tone(60, 30, 0.4, 0.25, 'sine'),
+  found: () => { [0, 5, 12].forEach((k, i) => tone(note(k), note(k), 0.3, 0.24, 'square', i * 0.1)); noise(800, 6000, 0.4, 0.2); },
+  approve: () => { [0, 7, 12].forEach((k, i) => tone(note(k + 5), note(k + 5), 0.2, 0.24, 'triangle', i * 0.06)); tone(100, 50, 0.2, 0.6, 'sine'); },
   dud: () => { tone(230, 60, 0.32, 0.4, 'sawtooth'); noise(1400, 150, 0.4, 0.25); },
   tick: (i: number) => { const n = note(12 + SCALE[Math.min(i, SCALE.length - 1)]!); tone(n, n, 0.12, 0.26); noise(8000, 4000, 0.03, 0.1); },
 };

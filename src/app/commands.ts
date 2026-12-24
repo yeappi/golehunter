@@ -16,6 +16,7 @@ export type Command = { id: string } & (
   | { type: 'like.toggle'; recordId: string }
   | { type: 'member.poke'; groupId: string; to: string; line: number }
   | { type: 'quest.attack'; groupId: string }
+  | { type: 'strong.approve'; strongId: string }
   | { type: 'quest.next'; groupId: string }
   | { type: 'gacha.draw' }
   | { type: 'item.merge'; grade: number; kind: ItemKind }
@@ -29,6 +30,7 @@ export type Result =
   | { type: 'group'; groupId: string }
   | { type: 'prize'; kind: ItemKind; item: Item } | { type: 'prize'; kind: 'seal'; enemyId: string }
   | { type: 'use'; ok: boolean }
+  | { type: 'approve'; attack: Attack | null; hpBefore: number }   // attack: そろって発動した時の結果
   | { type: 'attack'; attack: Attack; hpBefore: number };
 
 /** 利用者に見せてよい理由で断る */

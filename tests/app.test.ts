@@ -215,6 +215,33 @@ describe('直す・余ったAP', () => {
     run('a', meal()); w.quests[0]!.hp = 1; advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high);
     expect(w.reports.at(-1)).toMatchObject({ kind: 'won', groupId: 'g1' }); expect(ap('g1', 'a')).toBe(9);
   });
+  describe('強攻撃と承認', () => {
+    // 4人のチームで a が引いた状態（あと2人の承認が要る）
+    const draw = () => {
+      for (const id of ['c', 'd']) { if (id === 'd') w.users.push({ id, name: id, color: '#fff' }); w.members.push({ groupId: 'g1', userId: id, ap: 0, joinedAt: 0 }); }
+      Object.assign(w.quests[0]!, { hp: 900, maxHp: 900 }); run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' }); return w.strongs[0]!;
+    };
+    const ok = (who: string) => run(who, { type: 'strong.approve', strongId: w.strongs[0]!.id }) as Extract<Result, { type: 'approve' }>;
+    test('偶然出て、APはかからない。待っている間は次が出ない', () => {
+      const s = draw(); expect(s).toMatchObject({ userId: 'a', need: 2, status: 'wait' }); expect(ap('g1', 'a')).toBe(9);
+      run('a', { type: 'quest.attack', groupId: 'g1' }); expect(w.strongs.length).toBe(1);
+    });
+    test('1人のチームでは出ない', () => { w.members = w.members.filter(m => m.userId !== 'b'); run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' }); expect(w.strongs).toEqual([]); });
+    test('そろった瞬間に1回だけ発動する。APは減らず、ダメージは引いた人に付く', () => {
+      draw(); run('b', meal()); run('c', meal()); const hp = questOf(w, 'g1')!.hp, left = [ap('g1', 'a'), ap('g1', 'c')];
+      expect(ok('b').attack).toBeNull(); const r = ok('c'); expect(r.attack).toMatchObject({ userId: 'a', strong: true, tier: 4 });
+      expect(r.attack!.total).toBeGreaterThanOrEqual(90); expect(questOf(w, 'g1')!.hp).toBe(hp - r.attack!.total); expect([ap('g1', 'a'), ap('g1', 'c')]).toEqual(left); expect(() => ok('d')).toThrow();
+    });
+    test('自分・まだの人・よその人・2回目は承認できない。同じ操作が二重に届いても1人分', () => {
+      draw(); expect(() => ok('a')).toThrow(); expect(() => ok('b')).toThrow(); expect(() => ok('x')).toThrow();
+      run('b', meal()); const cmd = { type: 'strong.approve', strongId: w.strongs[0]!.id }; run('b', cmd, NOW, 'same'); run('b', cmd, NOW, 'same'); expect(w.strongs[0]!.ok).toEqual(['b']); expect(() => ok('b')).toThrow();
+    });
+    test('3:50までにそろわなければ不発。待たせた人が残る', () => {
+      draw(); run('b', meal()); ok('b'); advance(w, Date.parse('2026-12-25T03:49:00+09:00'), high); expect(w.strongs[0]!.status).toBe('wait');
+      advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high); expect(w.strongs[0]).toMatchObject({ status: 'missed', waited: ['c', 'd'] }); expect(() => ok('c')).toThrow();
+    });
+    test('先に敵を倒したら消える。不発あつかいにはしない', () => { draw(); w.quests.find(q => q.groupId === 'g1')!.hp = 1; run('a', { type: 'quest.attack', groupId: 'g1' }); expect(w.strongs[0]!.status).toBe('gone'); });
+  });
   test('自動攻撃では、攻撃のサブクエストは進まない', () => {
     w.subs['a:g1:2026-12-24'] = { ids: ['attack', 'useup'], got: {} }; run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
     advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high);

@@ -7,13 +7,14 @@ import type { Backend, TestTools } from '../data/backend.js';
 import { risesOf } from '../domain/cards.js';
 import { DAY_MS, addDays, dayStart } from '../domain/day.js';
 import { itemName } from '../domain/items.js';
+import { stepsOf } from '../domain/quest.js';
 import { Stage } from './battle.js';
 import { playReveal } from './reveal.js';
 import { sfx, toggleSound, wake } from './sound.js';
 import { startSparks, stopSparks } from './sparks.js';
 import { playUse } from './use.js';
-import { coin, esc, icon, lineup, sword } from './html.js';
-import { alliesHtml, battleFrame, foeHtml, hitPad, logHtml, reportHtml, setPad } from './screens/battle.js';
+import { coin, esc, icon, sword } from './html.js';
+import { alliesHtml, battleFrame, hitPad, reportHtml, setFoe, setPad, strongHtml } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
 import { meBody } from './screens/me.js';
 import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, slotOf, SLOTS, startLevel, subHtml, tasksFrame, type SlideKind, type SlotId } from './screens/tasks.js';
@@ -47,7 +48,6 @@ let sub: 'quest' | 'monster' = 'quest';           // 討伐の中の切り替え
 let memoOpen: SlideKind | null = null;           // 一言の欄を開いているカード
 let redo: SlotId | null = null;                  // 記録ずみの物を直しているカード
 const picked = new Map<SlideKind, number>();     // 動かしたけれど、まだ記録していないつまみの位置
-let allOpen = false;
 let noticeSince = view.noticeReadAt;             // 通知を開いた時点の既読。これより新しいものを光らせる
 const drafts = new Map<string, string>();
 let bodyKey = '';
@@ -175,7 +175,7 @@ async function show(to: Omit<Place, 'depth'>) {
   if (to.tab !== tab) { memoOpen = null; redo = null; picked.clear(); }
   if (!to.page || to.room !== mission?.groupId) mission = null;
   if (to.tab === 'chat' && !to.room) noticeSince = view.noticeReadAt;
-  ({ tab, room, page } = to); openId = null; allOpen = false;
+  ({ tab, room, page } = to); openId = null;
   render();
   await markRead();
 }
@@ -243,30 +243,40 @@ let stage: Stage | null = null;
 let busy = false, skip = false;
 let resolvePush: (() => void) | null = null;
 
+let allies = { key: '', seen: new Set<string>() };   // 一覧にもう出ている人。新しい人だけ滑り込ませる
 function renderBattle(fresh: boolean) {
   const g = group(), q = g.quest; if (!q) return;
   if (fresh || !stage) {
-    stage?.stop(); stage = new Stage($<HTMLCanvasElement>('stage')); stage.start();
-    stage.onAura = a => { const base = document.getElementById('base'); if (base) base.dataset.aura = a === null ? '' : String(a); };
+    stage?.stop(); stage = new Stage($<HTMLCanvasElement>('stage')); stage.start(); allies = { key: '', seen: new Set() };
+    stage.onHush = on => document.querySelector('.battle')?.classList.toggle('hush', on);
+    stage.onFit = y => document.querySelector<HTMLElement>('.battle')?.style.setProperty('--ey', `${y}px`);
   }
-  $('allies').innerHTML = alliesHtml(g, allOpen);
   if (busy) return;
-  const mine = g.members.find(m => m.id === view.me.id)!;
-  stage.fighters = [mine, ...g.members.filter(m => m !== mine)];
-  stage.enemy = q.enemyId; stage.defeated = q.status === 'won'; stage.menace = q.menace; stage.guarded = q.guarded;
-  $('foe').innerHTML = foeHtml(g, q.hp);
-  put($('team'), lineup(g.members)); put($('log'), logHtml(g, view.today));
+  const mine = g.members.find(m => m.id === view.me.id)!, s = g.strong;
+  put($('strong'), strongHtml(g, mine));
+  stage.setPlace(q.place); stage.refit();
+  // 自分、今日攻撃した人、まだの人の順。画面に立つのは4人まで
+  stage.fighters = [mine, ...g.members.filter(m => m !== mine).sort((a, b) => b.damageToday - a.damageToday || Number(a.active) - Number(b.active))].map(m => ({ id: m.id, color: m.color, awake: m.active }));
+  stage.enemy = q.enemyId; stage.defeated = q.status === 'won'; stage.menace = q.menace; stage.guarded = q.guarded; stage.asleep = q.asleep; stage.hp = q.hp / q.maxHp;
+  stage.charge = s ? { id: s.userId, level: 0.85 * s.ok.length / s.need } : null; if (s) stage.stand(s.userId);
+  renderAllies(); setFoe(q, q.hp, () => {});
   setPad(q.status !== 'active' ? 'next' : mine.ap < CONFIG.attackCost ? 'empty' : 'ready', mine.ap);
   $('skip').hidden = true; $('bag').hidden = q.status !== 'active';
   const n = view.wallet.items.length; $('bag-n').textContent = String(n); $('bag-n').hidden = !n; $('bag').classList.toggle('tonight', view.wallet.items.some(i => i.left === 1));
 }
+function renderAllies() {
+  const g = group(), key = `${g.id}:${view.today}`, list = g.members.filter(m => m.damageToday).map(m => m.id), el = $('allies'), top = el.scrollTop;
+  if (allies.key !== key) allies = { key, seen: new Set(list) };
+  put(el, alliesHtml(g, view.me.id, allies.seen)); el.scrollTop = top; allies.seen = new Set(list);
+  $('allies-more').hidden = list.length <= 4; $('allies-more').textContent = `ほか${list.length - 4}人`;
+}
 function lock() { busy = true; skip = false; setPad('run', myAp()); $('skip').hidden = false; $('bag').hidden = true; }
-function showHp(hp: number) { $('foe').innerHTML = foeHtml(group(), hp); }
+function showHp(hp: number) { const q = group().quest!; setFoe(q, hp, () => stage?.stagger()); if (stage) stage.hp = hp / q.maxHp; }
 
 /** 開いた時に、留守中の仲間の攻撃を流してから結果を見せる */
 async function openBattle() {
   const g = group(), since = g.battleReadAt;
-  const missed = g.attacks.filter(a => a.at > since && (a.userId !== view.me.id || a.auto));
+  const missed = g.attacks.filter(a => a.at > since && (a.userId !== view.me.id || a.auto || a.strong));
   const reports = g.reports.filter(r => r.at > since);
   if (!missed.length && !reports.length) return;
   await send({ type: 'tab.read', groupId: g.id, tab: 'battle' });
@@ -275,7 +285,8 @@ async function openBattle() {
     let hp = Math.min(g.quest.maxHp, g.quest.hp + shown.reduce((s, a) => s + a.total, 0));
     const actor = stage;
     actor.defeated = false; showHp(hp); lock();
-    for (const a of shown) { await actor.replay(a.userId, a, () => skip); showHp(hp = Math.max(g.quest.hp, hp - a.total)); }
+    const list = $('allies'); list.style.visibility = shown.some(a => a.strong) ? 'hidden' : '';   // 当たる前に数字を見せない
+    for (const a of shown) { const hit = () => showHp(hp = Math.max(g.quest!.hp, hp - a.total)); if (a.strong) { put($('strong'), ''); await actor.fire(a.userId, a, () => skip, () => { list.style.visibility = ''; hit(); }); } else await actor.replay(a.userId, a, () => skip, hit); }
     busy = false;
   }
   render();
@@ -294,47 +305,63 @@ document.addEventListener('contextmenu', e => { if ((e.target as HTMLElement).cl
 /** 押している間、続けて攻撃する。最後の1回だけは、いつもの PUSH つきで締める */
 async function rush() {
   if (!stage) return;
-  const g = group(), questId = g.quest?.id, actor = stage;
+  const g = group(), questId = g.quest?.id, actor = stage, before = g.strong?.id;
   busy = true; ignoreClick = true; wake();
   const fighting = () => group().quest?.id === questId && group().quest?.status === 'active';
   setPad('rush', myAp()); $('bag').hidden = true;
   for (let n = 0; held && fighting() && myAp() > 1; n++) {
     const r = await send({ type: 'quest.attack', groupId: g.id });
     if (r?.type !== 'attack') break;
-    setPad('rush', myAp()); hitPad(r.attack.tier >= 2); sfx.beat(Math.min(n, 9)); $('allies').innerHTML = alliesHtml(group(), allOpen);
+    setPad('rush', myAp()); hitPad(r.attack.tier >= 2);
     const [slow, fast] = CONFIG.rush.speed;
-    await actor.replay(view.me.id, r.attack, () => false, Math.max(fast, slow - n * 0.05));
-    showHp(group().quest!.hp);
+    await actor.replay(view.me.id, r.attack, () => false, () => { showHp(group().quest!.hp); renderAllies(); }, Math.max(fast, slow - n * 0.05));
+    if (group().strong && group().strong!.id !== before) break;   // 強攻撃が出たら、そこで止めて見せる
   }
   busy = false;
-  if (held && fighting() && myAp() === 1) { await strike(); return; }
+  if (held && fighting() && myAp() === 1 && group().strong?.id === before) { await strike(); return; }
   busy = true;
-  await endStrike(g.id, questId!);
+  await endStrike(g.id, questId!, before);
 }
-async function endStrike(groupId: string, questId: string) {
+async function endStrike(groupId: string, questId: string, before?: string) {
   const won = group().reports.find(x => x.kind === 'won' && x.questId === questId);
   await send({ type: 'tab.read', groupId, tab: 'battle' });
   busy = false;
   render();
+  const s = group().strong;
+  if (s?.mine && s.id !== before) { stage?.appear(view.me.id); $('strong').animate([{ transform: 'translateY(-24px) scale(.9)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,1.5,.4,1)' }); try { navigator.vibrate?.([30, 40, 60]); } catch { /* 振動できない端末 */ } }
   if (won) modal(`${reportHtml(group(), won, view.today)}<button data-do="close" class="hot">OK</button>`);
 }
 
 async function strike() {
   if (busy || !stage) return;
-  const g = group();
-  busy = true;                                   // 連打で2回送らない
+  const g = group(), before = g.strong?.id;
+  busy = true; wake();                           // 連打で2回送らない
   hitPad(false);
   const r = await send({ type: 'quest.attack', groupId: g.id });
   if (r?.type !== 'attack') { busy = false; render(); return; }
   const actor = stage, { attack, hpBefore } = r; // 結果はもう確定して保存済み。以下は見せ方だけ
-  lock(); showHp(hpBefore); $('allies').innerHTML = alliesHtml(group(), allOpen);
-  await actor.play(view.me.id, attack, () => new Promise<void>(done => {
-    setPad('push', myAp());
+  lock();
+  await actor.play(view.me.id, attack, stepsOf(attack.tier, Math.random), steps => new Promise<void>(done => {
+    setPad('push', myAp()); $('base').dataset.aura = steps === 4 ? '3' : '1';
     const finish = () => { clearTimeout(timer); resolvePush = null; setPad('run', myAp()); done(); };
-    const timer = window.setTimeout(finish, 2500);
+    const timer = window.setTimeout(finish, 2300);
     resolvePush = finish;
   }), () => skip, dealt => showHp(Math.max(0, hpBefore - dealt)));
-  await endStrike(g.id, attack.questId);
+  await endStrike(g.id, attack.questId, before);
+}
+/** 承認する。最後の1人なら、その場で発動を見る */
+async function approve(strongId: string) {
+  if (busy) return;
+  const g = view.groups.find(x => x.strong?.id === strongId); if (!g) return render();
+  const here = tab === 'battle' && room === g.id && stage; busy = !!here; wake();
+  const s = g.strong!, r = await send({ type: 'strong.approve', strongId });
+  if (r?.type !== 'approve') { busy = false; render(); return; }
+  sfx.approve();
+  if (!r.attack) { busy = false; render(); if (here) stage?.cheer(s.userId); toast(`承認した　あと${s.left - 1}人`); return; }
+  if (!here) { await enter('battle', g.id); return; }   // 開くと、留守中の攻撃と同じ仕組みで発動が流れる
+  lock(); put($('strong'), '');
+  await stage!.fire(s.userId, r.attack, () => skip, () => showHp(group().quest!.hp));
+  await endStrike(g.id, s.questId);
 }
 
 // ---- 重ねて出す画面 ----
@@ -435,7 +462,7 @@ async function useItem(itemId: string) {
     app.inert = true; ok = r.ok;
     await playUse(item, ok);
   } finally { app.inert = false; busy = false; render(); }
-  if (ok && item.kind === 'stop') document.querySelector('#foe .left')?.animate([{ scale: 1 }, { scale: 1.4, color: '#ffd768' }, { scale: 1 }], { duration: 480, iterations: 2 });
+  if (ok && item.kind === 'stop') document.querySelector('#head .left')?.animate([{ scale: 1 }, { scale: 1.4, color: '#ffd768' }, { scale: 1 }], { duration: 480, iterations: 2 });
 }
 
 const actions: Record<string, (value: string, id: string, el: HTMLElement) => unknown> = {
@@ -479,7 +506,8 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   push: () => { if (resolvePush) { hitPad(true); resolvePush(); } },
   skip: () => { skip = true; resolvePush?.(); },
   next: async () => { await send({ type: 'quest.next', groupId: room! }); render(); },
-  allies: () => { allOpen = !allOpen; $('allies').innerHTML = alliesHtml(group(), allOpen); },
+  approve: (_, id) => once('approve', () => approve(id)),
+  'strong-call': () => { const g = group(), s = g.strong; if (s) void enter('chat', g.id).then(() => { drafts.set(`message:${g.id}`, `強攻撃の承認あと${s.left}人！`); return enter('chat', g.id, 'talk'); }); },
   goal: () => { const g = view.goal; modal(`<h2>目標</h2><form data-form="goal" class="stack"><label for="goal-kg">目標の体重</label><input id="goal-kg" inputmode="decimal" placeholder="kg（なくてもOK）" value="${g?.kg ?? ''}"><label for="goal-text">ひとこと目標</label><input id="goal-text" placeholder="例: 夏の服をかっこよく着る" maxlength="${CONFIG.limits.goal}" value="${esc(g?.text ?? '')}"><button class="hot">決める</button></form><p class="hint">見えるのはじぶんだけです。</p><button data-do="close">やめる</button>`); },
   rename: () => modal(`<h2>なまえを変える</h2>${nameForm(view.me.name, '変える')}<button data-do="close">やめる</button>`),
   hunger: () => {                                // 遊びの自己確認。記録も評価もしない

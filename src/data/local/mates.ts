@@ -37,6 +37,14 @@ function wakesOf(w: World): (Plan & { mate: string })[] {
   });
 }
 
+/** 強攻撃の承認。人が引いた時は数分で、仮の仲間同士なら何時間かかけて応える。まだ記録していなければ押せない */
+function approvalsOf(w: World): (Plan & { mate: string })[] {
+  return w.strongs.filter(s => s.status === 'wait').flatMap(s => MATES.filter(m => m.id !== s.userId && groupsOf(w, m.id).includes(s.groupId)).map(m => {
+    const r = seeded(`ok:${s.id}:${m.id}`), slow = MATES.some(x => x.id === s.userId);
+    return { mate: m.id, at: s.at + (slow ? 3600_000 * (1 + r() * 5) : 40_000 + r() * 200_000), id: `ok:${s.id}:${m.id}`, make: () => [{ type: 'strong.approve' as const, strongId: s.id }] };
+  }));
+}
+
 /** その日の行動予定。同じ人・同じ日なら必ず同じになる */
 function planOf(m: Mate, day: string): Plan[] {
   const r = seeded(m.id + day), start = dayStart(day);
@@ -58,6 +66,7 @@ function planOf(m: Mate, day: string): Plan[] {
   const strike = strikeAll(m);
   add(lunch + 600_000, strike);
   add(night + 600_000, strike);
+  add(night + 800_000, w => w.strongs.filter(s => s.status === 'wait' && s.userId === 'me').map(s => ({ type: 'strong.approve', strongId: s.id })));   // 記録した後に気づく
   if (r() < 0.6) add(night + 900_000, w => {   // 誰かの発言にリアクション
     const said = w.messages.filter(x => x.userId !== m.id && dayKey(x.at) === day && groupsOf(w, m.id).includes(x.groupId)).at(-1);
     return said && !said.reactions['えらい']?.includes(m.id) ? [{ type: 'message.react', messageId: said.id, reaction: 'えらい' }] : [];
@@ -73,7 +82,7 @@ function planOf(m: Mate, day: string): Plan[] {
 }
 
 export function runMates(w: World, from: number, to: number, rng: Rng) {
-  const plans: (Plan & { mate: string })[] = wakesOf(w).filter(p => p.at > from && p.at <= to);
+  const plans: (Plan & { mate: string })[] = [...wakesOf(w), ...approvalsOf(w)].filter(p => p.at > from && p.at <= to);
   for (let day = dayKey(from); day <= dayKey(to); day = addDays(day, 1))
     for (const m of MATES) if (w.users.some(u => u.id === m.id)) plans.push(...planOf(m, day).filter(p => p.at > from && p.at <= to).map(p => ({ ...p, mate: m.id })));
   for (const p of plans.sort((a, b) => a.at - b.at)) p.make(w).forEach((body, i) => {

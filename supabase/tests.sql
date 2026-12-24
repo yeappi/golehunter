@@ -36,3 +36,12 @@ insert into golehunter.pokes(group_id,from_user,to_user,line,day) values ('10000
 select pg_temp.ok('同じ言葉で同じ日に2回煽れない', pg_temp.fails($$insert into golehunter.pokes(group_id,from_user,to_user,line,day) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',0,'2026-12-24')$$));
 select pg_temp.ok('コインはマイナスにならない', pg_temp.fails('update golehunter.wallets set coins = -1'));
 select pg_temp.ok('APはマイナスにならない', pg_temp.fails('update golehunter.members set ap = -1'));
+insert into golehunter.strongs(id,group_id,quest_id,user_id,day,need) select '30000000-0000-0000-0000-000000000001', group_id, id, '00000000-0000-0000-0000-000000000001', '2026-12-24', 1 from golehunter.quests limit 1;
+insert into golehunter.approvals(strong_id,user_id) values ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002');
+select pg_temp.ok('承認は1人1回、待つ強攻撃は1グループに1つ', pg_temp.fails($$insert into golehunter.approvals(strong_id,user_id) values ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')$$) and pg_temp.fails($$insert into golehunter.strongs(group_id,quest_id,user_id,day,need) select group_id, quest_id, user_id, day, 1 from golehunter.strongs$$));
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+select pg_temp.ok('強攻撃は仲間に見え、承認は直接書けない', (select count(*) = 1 from golehunter.strongs) and (select count(*) = 1 from golehunter.approvals) and pg_temp.fails('update golehunter.strongs set need = 0') and pg_temp.fails('delete from golehunter.approvals'));
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
+select pg_temp.ok('別グループの人に強攻撃は見えない', (select count(*) = 0 from golehunter.strongs) and (select count(*) = 0 from golehunter.approvals));
+reset role;
