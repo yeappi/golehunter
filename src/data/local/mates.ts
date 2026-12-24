@@ -1,0 +1,62 @@
+// 仮の仲間。本物の人ではない。本物のグループにつながったら、このファイルごと消す
+import type { Command } from '../../app/commands.js';
+import { Rejected } from '../../app/commands.js';
+import { apply, groupsOf, questOf, type World } from '../../app/world.js';
+import type { ChatChannelId } from '../../config.js';
+import { addDays, dayKey, dayStart } from '../../domain/day.js';
+import type { Rng } from '../../domain/rng.js';
+
+interface Mate { id: string; name: string; color: string; effort: number; meals: string[]; lines: string[] }
+export const MATES: Mate[] = [
+  { id: 'ken', name: 'けん', color: '#d9a05b', effort: 0.75, meals: ['昼ラーメン、替え玉はがまん', '朝おにぎり、夜は鍋', '昼に唐揚げ定食'],
+    lines: ['昼にラーメン行ったのは内緒で', '今日ぜんぜん動いてないわ', '敵しぶとくない？', '帰ったら記録する'] },
+  { id: 'mio', name: 'みお', color: '#7fb3a3', effort: 0.95, meals: ['お弁当（唐揚げ多め）', '朝ヨーグルト、昼パスタ、夜は焼き魚', '昼サンドイッチ、夜カレー'],
+    lines: ['活動欄に出てるから全員知ってる', '今日の分おわり。あとよろしく', 'あと一押しほしい', '寝る前に押すだけでいいよ'] },
+  { id: 'riku', name: 'りく', color: '#a98cc4', effort: 0.6, meals: ['だいたいカップ麺', '夜だけ牛丼', '昼コンビニ、夜もコンビニ'],
+    lines: ['寝てただけでも押していいんだよね？', '起きた', '一発でかいの出たんだけど', '今日は休む、ごめん'] },
+  { id: 'sato', name: 'さとう', color: '#8fa3c8', effort: 0.85, meals: ['社食の日替わり', '昼そば、夜は外食'],
+    lines: ['階段つかいました', '週末は歩きます'] },
+];
+
+function seeded(text: string): Rng {
+  let h = 2166136261;
+  for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+type Body = Command extends infer C ? C extends { id: string } ? Omit<C, 'id'> : never : never;
+interface Plan { at: number; id: string; make: (w: World) => Body[] }
+
+/** その日の行動予定。同じ人・同じ日なら必ず同じになる */
+function planOf(m: Mate, day: string): Plan[] {
+  const r = seeded(m.id + day), start = dayStart(day);
+  const at = (hour: number, spread: number) => start + (hour - 4 + r() * spread) * 3600_000;
+  const pick = <T>(list: T[]) => list[Math.floor(r() * list.length)]!;
+  const plans: Plan[] = [];
+  const add = (time: number, make: Plan['make']) => plans.push({ at: time, id: `mate:${m.id}:${day}:${plans.length}`, make });
+  const line = pick(m.lines), meal = pick(m.meals), level = Math.floor(r() * 4), lunch = at(11.5, 2), night = at(19, 4);
+  add(at(12, 9), w => groupsOf(w, m.id).slice(0, 1).map(groupId => ({ type: 'message.send', groupId, channel: 'talk' as ChatChannelId, text: line })));
+  if (r() > m.effort) return plans;     // 休む日もある
+  add(lunch, () => [{ type: 'record.add', input: { kind: 'meal', text: meal } }]);
+  add(night, () => [{ type: 'record.add', input: { kind: 'activity', level } }]);
+  if (r() < 0.6) add(night + 60_000, () => [{ type: 'record.add', input: { kind: 'exercise', level: 0, minutes: 20 } }]);
+  add(night + 120_000, w => {
+    const other = w.records.filter(x => x.shared && x.userId !== m.id && x.day === day).at(-1);
+    return other ? groupsOf(w, m.id).filter(g => groupsOf(w, other.userId).includes(g)).slice(0, 1)
+      .map(groupId => ({ type: 'like.toggle', groupId, recordId: other.id })) : [];
+  });
+  const strike: Plan['make'] = w => groupsOf(w, m.id).flatMap(groupId => questOf(w, groupId)?.status === 'active'
+    ? Array.from({ length: w.members.find(x => x.groupId === groupId && x.userId === m.id)!.ap }, () => ({ type: 'quest.attack' as const, groupId })) : []);
+  add(lunch + 600_000, strike);
+  add(night + 600_000, strike);
+  return plans;
+}
+
+export function runMates(w: World, from: number, to: number, rng: Rng) {
+  const plans: (Plan & { mate: string })[] = [];
+  for (let day = dayKey(from); day <= dayKey(to); day = addDays(day, 1))
+    for (const m of MATES) if (w.users.some(u => u.id === m.id)) plans.push(...planOf(m, day).filter(p => p.at > from && p.at <= to).map(p => ({ ...p, mate: m.id })));
+  for (const p of plans.sort((a, b) => a.at - b.at)) p.make(w).forEach((body, i) => {
+    try { apply(w, p.mate, { ...body, id: `${p.id}:${i}` } as Command, p.at, rng); }
+    catch (e) { if (!(e instanceof Rejected)) throw e; }  // 途中で敵が倒れた時など
+  });
+}

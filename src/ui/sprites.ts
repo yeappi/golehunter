@@ -30,10 +30,10 @@ const ART: Record<string, string[]> = {
     '...kkkkkkkkkk...',
   ],
 };
-export function drawSprite(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, scale: number, flash = false) {
+export function drawSprite(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, scale: number, flash = false, shirt?: string) {
   ART[name]!.forEach((row, j) => [...row].forEach((ch, i) => {
     if (ch === '.') return;
-    ctx.fillStyle = flash ? '#ffffff' : PALETTE[ch]!;
+    ctx.fillStyle = flash ? '#ffffff' : shirt && (ch === 'b' || ch === 'B') ? shirt : PALETTE[ch]!;
     ctx.fillRect(Math.round(x + i * scale), Math.round(y + j * scale), scale, scale);
   }));
 }

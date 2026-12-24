@@ -1,6 +1,13 @@
 {
   "name": "golehunter",
   "private": true,
-  "scripts": { "build": "sh build.sh", "test": "bun test" },
-  "devDependencies": { "typescript": "6.0.3" }
+  "scripts": {
+    "build": "sh build.sh",
+    "test": "bun test",
+    "test:db": "sh supabase/test.sh",
+    "sim": "bun tests/sim.ts"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
 }

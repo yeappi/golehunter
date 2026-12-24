@@ -1,8 +1,8 @@
-// 調整する数値はすべてここに置く（数値は仮）
+// 調整する数値と一覧はすべてここに置く（数値は仮）
 export const CONFIG = {
   dayStartHour: 4,            // 日本時間の午前4時で日付が切り替わる
-  apPerAction: { meal: 2, activity: 1, exercise: 1, weight: 1 },
-  dailyTarget: 4,             // 1人が1日に使う目安
+  apPerAction: { meal: 2, activity: 1, exercise: 1, weight: 1, like: 1 },
+  dailyTarget: 4,             // 1人が1日に使うAPの目安。敵の行動確率はグループ合計で見る
   attackCost: 1,
   damageTiers: [
     { weight: 55, min: 3, max: 7 },
@@ -20,15 +20,29 @@ export const CONFIG = {
   ],
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
-} as const;
+  groupSlots: 3,
+  limits: { message: 500, meal: 500, name: 12, groupName: 16, minutes: 1440, kgMin: 20, kgMax: 300 },
+};
+
+export const CHANNELS = [
+  { id: 'talk', name: '雑談', section: 'はなす', type: 'chat' },
+  { id: 'plan', name: '作戦会議', section: 'はなす', type: 'chat' },
+  { id: 'feed', name: '活動欄', section: 'みんなの様子', type: 'feed' },
+  { id: 'battle', name: '討伐', section: 'たたかう', type: 'battle' },
+] as const;
+export type ChannelId = (typeof CHANNELS)[number]['id'];
+export type ChatChannelId = 'talk' | 'plan';
+
+export const ACTIVITY_LEVELS = ['ほぼ寝てた', '座りが多め', '外出・家事', '立ち仕事・移動多め', '一日中動いた'] as const;
+export const EXERCISE_LEVELS = ['軽め', 'ふつう', 'きつめ'] as const;
+export const REACTIONS = ['草', 'えらい', '了解'] as const;
 
 export type EnemyAction = 'heal10' | 'heal20' | 'guard' | 'cutDay';
-
 export interface EnemyDef {
-  id: string; name: string; appear: number; days: number; hp: number;
-  actions: Record<EnemyAction, number>;
+  id: string; name: string; appear: number; days: number;
+  hp: number;                              // 1人あたり
+  actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
-
 export const ENEMIES: EnemyDef[] = [
   { id: 'moth', name: '夜ふかしモス', appear: 40, days: 3, hp: 111, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
   { id: 'daruma', name: 'ごろ寝ダルマ', appear: 30, days: 5, hp: 189, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },

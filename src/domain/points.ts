@@ -1,8 +1,5 @@
 import { CONFIG } from '../config.js';
-import type { ActionKind } from './records.js';
 
-/** 同じ日の同じ行動は1回だけ付与する */
-export function grantFor(granted: readonly string[], day: string, kind: ActionKind) {
-  const key = `${day}:${kind}`;
-  return granted.includes(key) ? { key, ap: 0 } : { key, ap: CONFIG.apPerAction[kind] };
-}
+export type ApSource = keyof typeof CONFIG.apPerAction;
+/** 付与の鍵。同じ人・同じ日・同じ行動は1回だけ（回数や量では増えない） */
+export const grantKey = (userId: string, day: string, source: ApSource) => `${userId}:${day}:${source}`;

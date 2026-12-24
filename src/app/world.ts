@@ -1,0 +1,204 @@
+import { CONFIG, REACTIONS, type ChatChannelId } from '../config.js';
+import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
+import { grantKey, type ApSource } from '../domain/points.js';
+import { attack, newQuest, settle, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
+import { problemOf, type RecordInput } from '../domain/records.js';
+import type { Rng } from '../domain/rng.js';
+import { Rejected, type Command, type Result } from './commands.js';
+
+export interface User { id: string; name: string; color: string }
+export interface Group { id: string; name: string; createdDay: string }
+export interface Member { groupId: string; userId: string; ap: number; joinedAt: number }
+export interface StoredRecord {
+  id: string; userId: string; day: string; at: number;
+  input: RecordInput;             // 実体重を含む。本人以外へは view.ts を通して出す
+  deltaKg: number | null; gained: number; shared: boolean;
+}
+export interface Message { id: string; groupId: string; channel: ChatChannelId; userId: string; at: number; text: string; reactions: Record<string, string[]> }
+export interface Like { groupId: string; recordId: string; userId: string }
+export interface Attack extends AttackResult { id: string; questId: string; groupId: string; userId: string; day: string; at: number }
+export interface Report {
+  id: string; groupId: string; questId: string; at: number; day: string;
+  kind: 'day' | 'won' | 'lost';
+  turn: EnemyTurn | null;
+  damage: Record<string, number>; mvp: string[];
+}
+export interface World {
+  version: 2; nextId: number; advancedAt: number;
+  users: User[]; groups: Group[]; members: Member[];
+  records: StoredRecord[]; grants: string[];
+  messages: Message[]; likes: Like[];
+  quests: Quest[]; attacks: Attack[]; reports: Report[];
+  reads: Record<string, number>;  // `${userId}:${groupId}:${channel}` → 最後に見た時刻
+  done: { id: string; result: Result }[];
+}
+
+export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
+  records: [], grants: [], messages: [], likes: [], quests: [], attacks: [], reports: [], reads: {}, done: [] });
+
+const newId = (w: World, prefix: string) => `${prefix}${w.nextId++}`;
+export const groupsOf = (w: World, userId: string) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
+/** その記録がグループに届いているか。参加する前の記録は、後から入ったグループには出さない */
+export const reaches = (w: World, r: StoredRecord, groupId: string) =>
+  r.shared && w.members.some(m => m.groupId === groupId && m.userId === r.userId && r.at >= m.joinedAt);
+export const questOf = (w: World, groupId: string) => w.quests.filter(q => q.groupId === groupId).at(-1) ?? null;
+const memberOf = (w: World, groupId: string, userId: string) => {
+  const m = w.members.find(x => x.groupId === groupId && x.userId === userId);
+  if (!m) throw new Rejected('このグループには参加していません');
+  return m;
+};
+
+/** 1回の行動を、所属する全グループのAPに反映する */
+function grant(w: World, userId: string, day: string, source: ApSource): number {
+  const key = grantKey(userId, day, source);
+  if (w.grants.includes(key)) return 0;
+  w.grants.push(key);
+  const ap = CONFIG.apPerAction[source];
+  for (const m of w.members) if (m.userId === userId) m.ap += ap;
+  return ap;
+}
+
+export function startQuest(w: World, groupId: string, day: string, rng: Rng) {
+  const members = w.members.filter(m => m.groupId === groupId).length;
+  w.quests.push(newQuest({ id: newId(w, 'q'), groupId }, members, day, rng));
+}
+
+function damageBy(w: World, questId: string, day: string | null) {
+  const damage: Record<string, number> = {};
+  for (const a of w.attacks) if (a.questId === questId && (day === null || a.day === day)) damage[a.userId] = (damage[a.userId] ?? 0) + a.total;
+  const best = Math.max(0, ...Object.values(damage));
+  return { damage, mvp: best ? Object.keys(damage).filter(u => damage[u] === best) : [] };
+}
+function report(w: World, q: Quest, kind: Report['kind'], day: string, at: number, turn: EnemyTurn | null) {
+  w.reports.push({ id: newId(w, 'r'), groupId: q.groupId, questId: q.id, at, day, kind, turn, ...damageBy(w, q.id, kind === 'day' ? day : null) });
+}
+
+/** 日付の切り替わりを処理する。between はその間に起きた他の人の操作（ローカル版では仮の仲間） */
+export function advance(w: World, now: number, rng: Rng, between: (w: World, from: number, to: number) => void = () => {}): void {
+  while (dayKey(w.advancedAt) < dayKey(now)) {
+    const today = addDays(dayKey(w.advancedAt), 1), at = dayStart(today);
+    between(w, w.advancedAt, at);
+    for (const g of w.groups) {
+      const q = questOf(w, g.id);
+      // 決着の翌日になっても誰も始めなければ、次の敵が自動で現れる
+      if (!q || (q.status !== 'active' && q.endedDay! < today)) { startQuest(w, g.id, today, rng); continue; }
+      if (q.status !== 'active') continue;
+      const { quest, turns } = settle(q, today, rng);
+      w.quests[w.quests.indexOf(q)] = quest;
+      for (const t of turns) report(w, quest, 'day', t.day, at, t);
+      if (quest.status === 'lost') {
+        report(w, quest, 'lost', addDays(today, -1), at, null);
+        for (const m of w.members) if (m.groupId === g.id) m.ap = 0;  // 失敗すると溜めたAPは消える
+      }
+    }
+    w.advancedAt = at;
+    trim(w, today);
+  }
+  if (now > w.advancedAt) { between(w, w.advancedAt, now); w.advancedAt = now; }
+}
+
+function trim(w: World, today: string) {
+  w.grants = w.grants.filter(k => diffDays(k.split(':')[1]!, today) <= 2);
+  const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
+  w.attacks = w.attacks.filter(a => keep.has(a.questId));
+  w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600);
+}
+
+/** 1つの操作を実行する。失敗したら例外で、呼び出し側は変更前の状態を使い続ける */
+export function apply(w: World, actor: string, cmd: Command, now: number, rng: Rng): Result {
+  const before = w.done.find(d => d.id === cmd.id);
+  if (before) return before.result;    // 二重送信は同じ結果を返すだけ
+  const result = run(w, actor, cmd, now, rng);
+  w.done = [...w.done, { id: cmd.id, result }].slice(-100);
+  return result;
+}
+
+function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Result {
+  const day = dayKey(now), done: Result = { type: 'done' };
+  const text = (s: string, max: number) => {
+    const t = s.trim();
+    if (!t) throw new Rejected('文字を入れてね');
+    if (t.length > max) throw new Rejected(`${max}文字までで書いてね`);
+    return t;
+  };
+  const ownRecord = (id: string) => {
+    const r = w.records.find(x => x.id === id && x.userId === actor);
+    if (!r) throw new Rejected('記録が見つかりません');
+    return r;
+  };
+  switch (cmd.type) {
+    case 'profile.rename':
+      w.users.find(u => u.id === actor)!.name = text(cmd.name, CONFIG.limits.name); return done;
+    case 'group.create': {
+      const name = text(cmd.name, CONFIG.limits.groupName);
+      if (groupsOf(w, actor).length >= CONFIG.groupSlots) throw new Rejected(`グループは${CONFIG.groupSlots}つまで`);
+      const groupId = newId(w, 'g');
+      w.groups.push({ id: groupId, name, createdDay: day });
+      w.members.push({ groupId, userId: actor, ap: 0, joinedAt: now });
+      startQuest(w, groupId, day, rng);
+      return { type: 'group', groupId };
+    }
+    case 'record.add': {
+      const problem = problemOf(cmd.input); if (problem) throw new Rejected(problem);
+      let deltaKg: number | null = null;
+      if (cmd.input.kind === 'weight') {
+        const last = w.records.filter(r => r.userId === actor && r.input.kind === 'weight').at(-1)?.input;
+        if (last?.kind === 'weight') deltaKg = Math.round((cmd.input.kg - last.kg) * 10) / 10;
+      }
+      const gained = grant(w, actor, day, cmd.input.kind);
+      w.records.push({ id: newId(w, 'rec'), userId: actor, day, at: now, input: cmd.input, deltaKg, gained, shared: true });
+      return { type: 'ap', gained };
+    }
+    case 'record.share': ownRecord(cmd.recordId).shared = cmd.shared; return done;
+    case 'record.delete': {            // 付与済みのAPはそのまま。同じ日に書き直しても増えない
+      const r = ownRecord(cmd.recordId);
+      w.records = w.records.filter(x => x !== r);
+      w.likes = w.likes.filter(l => l.recordId !== r.id);
+      return done;
+    }
+    case 'message.send':
+      memberOf(w, cmd.groupId, actor);
+      w.messages.push({ id: newId(w, 'm'), groupId: cmd.groupId, channel: cmd.channel, userId: actor, at: now,
+        text: text(cmd.text, CONFIG.limits.message), reactions: {} });
+      return done;                     // 発言にAPは付けない
+    case 'message.react': {
+      const m = w.messages.find(x => x.id === cmd.messageId);
+      if (!m || !(REACTIONS as readonly string[]).includes(cmd.reaction)) throw new Rejected('メッセージが見つかりません');
+      memberOf(w, m.groupId, actor);
+      const list = m.reactions[cmd.reaction] ?? [];
+      const next = list.includes(actor) ? list.filter(u => u !== actor) : [...list, actor];
+      if (next.length) m.reactions[cmd.reaction] = next; else delete m.reactions[cmd.reaction];
+      return done;
+    }
+    case 'like.toggle': {
+      memberOf(w, cmd.groupId, actor);
+      const r = w.records.find(x => x.id === cmd.recordId);
+      if (!r || !reaches(w, r, cmd.groupId)) throw new Rejected('記録が見つかりません');
+      if (r.userId === actor) throw new Rejected('自分の記録にはいいねできません');
+      const i = w.likes.findIndex(l => l.groupId === cmd.groupId && l.recordId === r.id && l.userId === actor);
+      if (i >= 0) { w.likes.splice(i, 1); return { type: 'ap', gained: 0 }; }
+      w.likes.push({ groupId: cmd.groupId, recordId: r.id, userId: actor });
+      return { type: 'ap', gained: grant(w, actor, day, 'like') };
+    }
+    case 'quest.attack': {
+      const m = memberOf(w, cmd.groupId, actor), q = questOf(w, cmd.groupId);
+      if (!q || q.status !== 'active') throw new Rejected('この敵との戦いは終わっています');
+      if (m.ap < CONFIG.attackCost) throw new Rejected('APが足りません');
+      m.ap -= CONFIG.attackCost;
+      const { quest, result } = attack(q, day, rng);
+      w.quests[w.quests.indexOf(q)] = quest;
+      const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: actor, day, at: now };
+      w.attacks.push(a);
+      if (quest.status === 'won') report(w, quest, 'won', day, now, null);
+      return { type: 'attack', attack: a, hpBefore: q.hp };
+    }
+    case 'quest.next': {
+      memberOf(w, cmd.groupId, actor);
+      if (questOf(w, cmd.groupId)?.status !== 'active') startQuest(w, cmd.groupId, day, rng);
+      return done;                     // 仲間が先に始めていたら何もしない
+    }
+    case 'channel.read':
+      memberOf(w, cmd.groupId, actor);
+      w.reads[`${actor}:${cmd.groupId}:${cmd.channel}`] = now; return done;
+  }
+}

@@ -1,0 +1,86 @@
+-- golehunter の土台。まだどの本番にも適用していない。
+-- 方針: 画面からは「読む」だけ。書き込みはすべてサーバー側の関数が行う（AP・HPの改ざんと二重処理を防ぐ）。
+create schema if not exists golehunter;
+set search_path = golehunter;
+
+create table users (id uuid primary key, name text not null check (char_length(name) between 1 and 12), color text not null, created_at timestamptz not null default now());
+create table groups (id uuid primary key default gen_random_uuid(), name text not null check (char_length(name) between 1 and 16), created_at timestamptz not null default now());
+create table members (
+  group_id uuid not null references groups on delete cascade, user_id uuid not null references users on delete cascade,
+  ap int not null default 0 check (ap >= 0), joined_at timestamptz not null default now(), primary key (group_id, user_id));
+create index on members (user_id);
+
+-- 記録本体は1件だけ。グループごとのコピーは作らない
+create table records (
+  id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  day date not null, at timestamptz not null default now(),
+  kind text not null check (kind in ('meal', 'activity', 'exercise', 'weight')),
+  public_text text not null, shared boolean not null default true);
+create index on records (user_id, at desc);
+-- 仲間に見せない値（実体重など）は、行ごと別の表に分ける
+create table record_private (record_id uuid primary key references records on delete cascade, user_id uuid not null references users on delete cascade, input jsonb not null);
+-- 同じ人・同じ日・同じ行動のAPは1回だけ
+create table grants (user_id uuid not null references users on delete cascade, day date not null, source text not null, primary key (user_id, day, source));
+
+create table messages (
+  id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, user_id uuid references users on delete set null,
+  channel text not null check (channel in ('talk', 'plan')), body text not null check (char_length(body) between 1 and 500), at timestamptz not null default now());
+create index on messages (group_id, channel, at desc);
+create table reactions (message_id uuid references messages on delete cascade, user_id uuid references users on delete cascade, reaction text not null, primary key (message_id, user_id, reaction));
+create table likes (group_id uuid references groups on delete cascade, record_id uuid references records on delete cascade, user_id uuid references users on delete cascade, primary key (group_id, record_id, user_id));
+
+create table quests (
+  id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade,
+  enemy_id text not null, members int not null check (members > 0), start_day date not null, days int not null check (days > 0),
+  max_hp int not null, hp int not null check (hp between 0 and max_hp), status text not null default 'active' check (status in ('active', 'won', 'lost')),
+  ended_day date, processed_days int not null default 0, guard_until int not null default 0, day_cuts int not null default 0);
+create unique index one_active_quest on quests (group_id) where status = 'active';
+create table attacks (
+  id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
+  user_id uuid references users on delete set null, day date not null, at timestamptz not null default now(),
+  tier int not null, hits int[] not null, total int not null check (total > 0), guarded boolean not null);
+create index on attacks (quest_id, day);
+create table reports (
+  id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
+  day date not null, at timestamptz not null default now(), kind text not null check (kind in ('day', 'won', 'lost')), turn jsonb, damage jsonb not null, mvp uuid[] not null,
+  unique (quest_id, kind, day));                      -- 同じ日を二度締めない
+create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, channel text, at timestamptz not null, primary key (user_id, group_id, channel));
+-- 二重送信の検出。同じ id が来たら、保存済みの結果を返す
+create table commands (id uuid primary key, user_id uuid not null references users on delete cascade, result jsonb not null, at timestamptz not null default now());
+
+-- 権限。RLSの再帰を避けるため、所属の確認だけ関数にする
+create function in_group(g uuid) returns boolean language sql stable security definer set search_path = '' as
+  $$ select exists (select 1 from golehunter.members where group_id = g and user_id = (select auth.uid())) $$;
+create function shares_group(u uuid) returns boolean language sql stable security definer set search_path = '' as
+  $$ select exists (select 1 from golehunter.members a join golehunter.members b using (group_id) where a.user_id = (select auth.uid()) and b.user_id = u) $$;
+-- 参加する前の記録は、後から入ったグループの人には見せない
+create function reaches_me(u uuid, recorded timestamptz) returns boolean language sql stable security definer set search_path = '' as
+  $$ select exists (select 1 from golehunter.members a join golehunter.members b using (group_id) where a.user_id = (select auth.uid()) and b.user_id = u and recorded >= b.joined_at) $$;
+create function can_see_record(r uuid) returns boolean language sql stable security definer set search_path = '' as
+  $$ select exists (select 1 from golehunter.records x where x.id = r and (x.user_id = (select auth.uid()) or (x.shared and golehunter.reaches_me(x.user_id, x.at)))) $$;
+revoke all on function in_group(uuid), shares_group(uuid), reaches_me(uuid, timestamptz), can_see_record(uuid) from public;
+grant execute on function in_group(uuid), shares_group(uuid), reaches_me(uuid, timestamptz), can_see_record(uuid) to authenticated;
+
+do $$ declare t text; begin
+  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','reports','reads','commands'] loop
+    execute format('alter table golehunter.%I enable row level security', t);
+  end loop;
+end $$;
+create policy see on users for select to authenticated using (id = (select auth.uid()) or shares_group(id));
+create policy see on groups for select to authenticated using (in_group(id));
+create policy see on members for select to authenticated using (in_group(group_id));
+create policy see on records for select to authenticated using (user_id = (select auth.uid()) or (shared and reaches_me(user_id, at)));
+create policy own on record_private for select to authenticated using (user_id = (select auth.uid()));
+create policy see on grants for select to authenticated using (user_id = (select auth.uid()));
+create policy see on messages for select to authenticated using (in_group(group_id));
+create policy see on reactions for select to authenticated using (exists (select 1 from messages m where m.id = message_id));
+create policy see on likes for select to authenticated using (in_group(group_id) and can_see_record(record_id));
+create policy see on quests for select to authenticated using (in_group(group_id));
+create policy see on attacks for select to authenticated using (in_group(group_id));
+create policy see on reports for select to authenticated using (in_group(group_id));
+create policy own on reads for select to authenticated using (user_id = (select auth.uid()));
+-- commands には閲覧の許可を作らない（サーバー専用）
+
+grant usage on schema golehunter to authenticated, service_role;
+grant select on all tables in schema golehunter to authenticated;
+grant all on all tables in schema golehunter to service_role;

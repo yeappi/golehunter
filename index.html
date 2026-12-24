@@ -2,37 +2,24 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>夜ふかし討伐隊</title>
-<meta name="claude:search" content="食事や活動を記録すると剣がたまり、ドット絵の敵を攻撃できるダイエット討伐ゲームの試作版。1人用で、記録はブラウザ内に保存される。">
-<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#100d0e">
+<title>golehunter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <header>
-    <div class="row"><b id="enemy-name"></b><span id="days"></span></div>
-    <div class="hp"><i id="hp-bar"></i></div>
-    <div class="row"><span id="hp-text"></span><b id="ap"></b></div>
-  </header>
-  <canvas id="stage" aria-label="戦闘画面"></canvas>
-  <div id="tab-log"></div>
-  <div id="tab-fight" hidden>
-    <button id="main-btn">ATTACK</button>
-    <button id="skip" hidden>スキップ</button>
-    <p id="fight-note" class="sub"></p>
-  </div>
-  <div id="tab-me" hidden></div>
-</main>
-<nav>
-  <button data-tab="log">きろく</button><button data-tab="fight">たたかう</button><button data-tab="me">じぶん</button>
-</nav>
+<div id="app">
+  <div id="drawer"><nav id="rail" aria-label="グループ"></nav><aside id="side" aria-label="チャンネル"></aside></div>
+  <main>
+    <header id="head"><button id="menu" data-do="menu" aria-label="メニュー" aria-expanded="false"></button><div><h1 id="title"></h1><small id="sub"></small></div><span id="ap"></span></header>
+    <div id="body"></div><div id="dock"></div>
+  </main>
+  <div id="scrim"></div>
+</div>
 <div id="toast" role="status"></div>
-<div id="overlay" class="modal" hidden><div><h2>留守のあいだに</h2><ul id="events"></ul><button id="close-events">OK</button></div></div>
-<div id="intro" class="modal" hidden><div><h2>夜ふかし討伐隊（試作）</h2>
-  <p>記録すると🗡がたまります。🗡で敵を攻撃して、期限内にHPを削り切ろう。</p>
-  <p class="sub">まず「きょうの動き」を1回押すと、最初の🗡が手に入ります。カロリー計算などはまだありません。</p>
-  <button id="start">はじめる</button></div></div>
+<dialog id="modal"><div id="sheet"></div></dialog>
 <script type="module" src="js/ui/main.js"></script>
 </body>
 </html>
