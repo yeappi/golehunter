@@ -8,6 +8,8 @@ export type Command = { id: string } & (
   | { type: 'profile.rename'; name: string }
   | { type: 'goal.set'; kg: number | null; text: string }
   | { type: 'group.create'; name: string }
+  | { type: 'group.invite'; groupId: string }
+  | { type: 'group.join'; code: string }
   | { type: 'record.add'; input: RecordInput }
   | { type: 'record.share'; recordId: string; shared: boolean }
   | { type: 'record.delete'; recordId: string }
@@ -29,6 +31,7 @@ export type Result =
   | { type: 'done' }
   | { type: 'ap'; gained: number; drawn?: boolean; pillow?: number }   // drawn: この操作でカードを引いた。pillow: 枕元に置かれていた力
   | { type: 'group'; groupId: string }
+  | { type: 'invite'; code: string }
   | { type: 'prize'; kind: ItemKind; item: Item } | { type: 'prize'; kind: 'seal'; enemyId: string }
   | { type: 'use'; ok: boolean }
   | { type: 'approve'; attack: Attack | null; hpBefore: number }   // attack: そろって発動した時の結果

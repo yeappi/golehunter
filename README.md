@@ -14,6 +14,7 @@
 [PRODUCT](docs/PRODUCT.md) 何を作るか ／ [ARCHITECTURE](docs/ARCHITECTURE.md) 構造とデータ ／ [DECISIONS](docs/DECISIONS.md) 判断の理由 ／ [ROADMAP](docs/ROADMAP.md) 進み具合 ／ [AGENTS](AGENTS.md) 開発の約束
 
 ## 既知の制約
-- **仲間は仮のキャラで、データはブラウザの中だけ。** 友だちとはまだつながらない。抽選も端末内なので、書き換えようと思えばできる。
+- ログインと招待は作ってあるが、**Vercel の鍵と Supabase の Google ログインを設定するまでは**、仮の仲間とブラウザ内で動く。
+- テスト期間の保存は、ゲーム全体を1つのまとまりで持つ（[ARCHITECTURE](docs/ARCHITECTURE.md)）。
 - 食事は文章を保存するだけ。カロリー計算はまだない。
 - lint は未導入。

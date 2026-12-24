@@ -10,7 +10,7 @@ import { badge, questState, sleepersHtml } from './shell.js';
 
 const ICON: Record<PageId, string> = { talk: icon.chat, log: icon.log, members: icon.people, history: icon.stats };
 
-export function teamBody(v: AppView, g: GroupView): string {
+export function teamBody(v: AppView, g: GroupView, canInvite = false): string {
   const name = (id: string) => id === v.me.id ? 'じぶん' : g.members.find(m => m.id === id)?.name ?? '退出した人';
   const when = (at: number) => dayKey(at) === v.today ? time(at) : dayLabel(dayKey(at), v.today);
   const said = g.messages.at(-1), did = g.feed.at(-1), c = v.career.groups.find(x => x.id === g.id)!, q = g.quest;
@@ -23,7 +23,7 @@ export function teamBody(v: AppView, g: GroupView): string {
     <div class="items">${item('talk', said ? `${esc(name(said.userId))}: ${esc(said.text)}` : 'まだ誰も話していません', `${said ? `<time>${when(said.at)}</time>` : ''}${badge(g.unread.chat)}`)}
       ${item('log', did ? `${esc(name(did.userId))}: ${KIND_LABEL[did.kind]} ${esc(did.text)}` : 'まだ記録がありません', `${did ? `<time>${when(did.at)}</time>` : ''}${badge(0, g.unread.moved)}`)}
       ${item('members', `${g.members.length}人、今日うごいたのは${g.members.filter(m => m.active).length}人`)}
-      ${item('history', c.won + c.lost ? `${c.won}勝 ${c.lost}敗` : 'まだ決着はありません')}</div></div>`;
+      ${item('history', c.won + c.lost ? `${c.won}勝 ${c.lost}敗` : 'まだ決着はありません')}</div>${canInvite ? '<button class="hot invite" data-do="invite">仲間を呼ぶ</button>' : ''}</div>`;
 }
 
 export const membersBody = (v: AppView, g: GroupView) => `<div class="people">${[...g.members].sort((a, b) => Number(a.active) - Number(b.active) || b.damageAll - a.damageAll).map(m => `<section>

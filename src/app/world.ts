@@ -15,6 +15,8 @@ export { groupsOf, questOf, reaches };
 
 export interface User { id: string; name: string; color: string }
 export interface Group { id: string; name: string; createdDay: string }
+/** 招待リンクの合言葉。until の日まで使える */
+export interface Invite { code: string; groupId: string; by: string; until: string }
 export interface Member { groupId: string; userId: string; ap: number; joinedAt: number;
   spirit?: boolean;                      // 前の攻撃をミスした。次は必ず当たる
   pillow?: { n: number; day: string } }  // 寝ている間に仲間が置いた力。その日に記録すると受け取れる
@@ -64,6 +66,7 @@ export interface World {
   subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
   teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
+  invites?: Invite[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
@@ -292,6 +295,23 @@ function trim(w: World, today: string) {
   w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300); w.pokes = w.pokes.slice(-300);
 }
 
+/** 招待で参加する。まだ誰も攻撃していない敵は、増えた人数に合わせて作り直す */
+export function joinGroup(w: World, actor: string, code: string, now: number): string {
+  const invite = w.invites?.find(i => i.code === code && i.until >= dayKey(now));
+  if (!invite) throw new Rejected('この招待は使えません。もう一度送ってもらってね');
+  const groupId = invite.groupId, members = w.members.filter(m => m.groupId === groupId);
+  if (members.some(m => m.userId === actor)) return groupId;
+  if (groupsOf(w, actor).length >= CONFIG.groupSlots) throw new Rejected(`グループは${CONFIG.groupSlots}つまで`);
+  if (members.length >= CONFIG.groupMembers) throw new Rejected('このグループは満員です');
+  w.members.push({ groupId, userId: actor, ap: 0, joinedAt: now });
+  const q = questOf(w, groupId);
+  if (q?.status === 'active') {
+    const n = members.length + 1, maxHp = Math.round(q.maxHp * n / q.members);
+    w.quests[w.quests.indexOf(q)] = { ...q, members: n, maxHp, hp: Math.round(maxHp * q.hp / q.maxHp) };
+  }
+  return groupId;
+}
+
 /** 1つの操作を実行する。失敗したら例外で、呼び出し側は変更前の状態を使い続ける */
 export function apply(w: World, actor: string, cmd: Command, now: number, rng: Rng): Result {
   const before = w.done.find(d => d.id === cmd.id);
@@ -338,6 +358,16 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       startQuest(w, groupId, day, rng);
       return { type: 'group', groupId };
     }
+    case 'group.invite': {
+      memberOf(w, cmd.groupId, actor);
+      const live = (w.invites ?? []).filter(i => i.until >= day), old = live.find(i => i.groupId === cmd.groupId && i.until >= addDays(day, 1));
+      if (old) return { type: 'invite', code: old.code };
+      const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+      const code = Array.from({ length: 12 }, () => letters[Math.floor(rng() * letters.length)]).join('');
+      w.invites = [...live, { code, groupId: cmd.groupId, by: actor, until: addDays(day, CONFIG.inviteDays) }];
+      return { type: 'invite', code };
+    }
+    case 'group.join': return { type: 'group', groupId: joinGroup(w, actor, cmd.code, now) };
     case 'record.add': {
       const problem = problemOf(cmd.input); if (problem) throw new Rejected(problem);
       // 1日1回の物は、同じ日にもう一度送ると、前の記録を直したことになる

@@ -53,6 +53,7 @@ export const CONFIG = {
   gacha: { cost: 100, grades: [55, 25, 8] as const, brk: 7, swap: 3, seal: 2 },
   item: { days: 7, rates: [0.05, 0.2, 0.5] as const, mergeFrom: 3 },
   groupSlots: 3,
+  groupMembers: 8, inviteDays: 7,
   limits: { message: 500, meal: 500, memo: 60, name: 12, groupName: 16, goal: 40, minutes: 1440, kgMin: 20, kgMax: 300 },
 };
 
@@ -122,3 +123,7 @@ export const ENEMIES: EnemyDef[] = [
   { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 1010, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
   { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 485, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];
+
+/** 本物のサーバー。どちらも公開してよい値（秘密の鍵は Vercel の環境変数にだけ置く） */
+export const SUPABASE = { url: 'https://dndghstwnnzsetvxjvvn.supabase.co', key: 'sb_publishable_GFAkq09tF0nkgWBlPgm4NA_Gp5YIA4i' } as const;
+export const COLORS = ['#b8322a', '#2f8f83', '#c8862c', '#6b5fb5', '#3d7ac2', '#a84f86', '#5d8a3a', '#8a6a55'] as const;

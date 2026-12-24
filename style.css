@@ -255,3 +255,5 @@ dialog{width:min(420px,calc(100vw - 28px));max-height:86dvh;padding:0;border:0;b
 @media (prefers-reduced-motion:reduce){.die,.reach .base{animation:none!important}}
 .q.zero:not(.ready,.open) .bx{opacity:.4}.q.zero.ready:not(.open) .bx{box-shadow:inset 0 0 0 2px #ffd768,0 0 12px #ffb93080;animation:ready .9s ease-in-out infinite alternate}@keyframes ready{to{scale:1.12}}
 .under .prize b{font-size:64px;color:#cfc3bd;-webkit-text-stroke:2px #5b4f4c;text-shadow:0 3px 0 #2a2221}.under .prize small{font-size:20px;color:#8f837e;text-shadow:none}.under.open .prize{animation:drop .35s ease-out}
+#welcome{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:#100d0e;text-align:center}#welcome>div{display:flex;flex-direction:column;gap:18px;width:min(320px,100%)}#welcome h1{margin:0;font-size:30px;color:#ff6f58}#welcome p{margin:0;line-height:2}#welcome form{display:flex;flex-direction:column;gap:12px}#welcome input{text-align:center;font-size:18px}#welcome button{min-height:50px}.invite{width:100%;min-height:48px;margin-top:14px}
+.invite,#welcome button{border-radius:14px}

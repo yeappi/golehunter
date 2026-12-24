@@ -50,3 +50,14 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
 select pg_temp.ok('倍プッシュの次の目は、本人にも見えない', (select count(*) = 0 from golehunter.bets) and pg_temp.fails('update golehunter.bets set next_die = 6'));
 reset role;
+
+-- テスト期間の保存場所は、サーバーだけが読み書きできる
+do $$ begin
+  assert not has_function_privilege('anon', 'public.golehunter_load()', 'execute'), 'anon が読めてしまう';
+  assert not has_function_privilege('authenticated', 'public.golehunter_save(bigint, jsonb)', 'execute'), '利用者が書けてしまう';
+  assert public.golehunter_save(0, '{"a":1}'), '最初の保存';
+  assert not public.golehunter_save(0, '{"a":2}'), '二重の最初の保存';
+  assert public.golehunter_save(1, '{"a":3}'), '版が合えば保存';
+  assert not public.golehunter_save(1, '{"a":4}'), '古い版は断る';
+  assert public.golehunter_load()->'world'->>'a' = '3', '読み出し';
+end $$;

@@ -2,8 +2,8 @@ import type { Command, Result } from '../app/commands.js';
 import type { AppView, GroupView, SubView } from '../app/view.js';
 import { CONFIG, HUNGER_FOODS, LINES, NO_MEAL, POKES, TABS, type ItemKind, type PageId, type TabId } from '../config.js';
 import type { RecordInput } from '../domain/records.js';
-import { LocalBackend } from '../data/local/backend.js';
-import type { Backend, TestTools } from '../data/backend.js';
+import { logout } from '../data/remote/auth.js';
+import { start, versionNow } from './start.js';
 import { gradeOf, risesOf } from '../domain/cards.js';
 import { DAY_MS, addDays, dayStart } from '../domain/day.js';
 import { itemName } from '../domain/items.js';
@@ -26,7 +26,7 @@ import { historyBody, membersBody, teamBody } from './screens/team.js';
 import { headHtml, navHtml, pageHeadHtml, railHtml, stripHtml } from './screens/shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-const backend: Backend & TestTools = new LocalBackend(storage);
+const { backend, remote, joined, version } = await start(storage);
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -110,9 +110,9 @@ function render(toEnd = false) {
 
   if (fighting) { if (moved) { painted.delete(body); put(body, battleFrame); } renderBattle(moved); }
   else if (tab === 'battle') renderBoard(body);
-  else if (tab === 'chat') put(body, g ? teamBody(view, g) : noticeBody(view, noticeSince));
+  else if (tab === 'chat') put(body, g ? teamBody(view, g, remote) : noticeBody(view, noticeSince));
   else if (tab === 'stats') put(body, statsBody(view));
-  else put(body, meBody(view, openId, testNote()));
+  else put(body, meBody(view, openId, remote ? null : testNote()));
   if (moved) body.scrollTop = 0;
   renderPage(tab === 'chat' ? g : null, toEnd);
   if (listing && sub === 'quest') startSparks(); else stopSparks();
@@ -364,6 +364,7 @@ async function toMission(g: GroupView, id: SubView['id']) {
 function needAp() { toast('力が足りない。先に記録しよう'); $('body').scrollTo({ top: 0, behavior: 'smooth' }); }
 function openMemo(kind: SlideKind) { memoOpen = kind; render(); const el = document.getElementById(`memo-${kind}`); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'nearest' }); }
 let pokeRoom = '';
+let inviteLink = '';
 function openPoke(groupId: string, to: string) {
   const g = view.groups.find(x => x.id === groupId)!, said = g.pokes.filter(p => p.today && p.from === view.me.id && p.to === to).map(p => p.line);
   pokeRoom = groupId;
@@ -443,12 +444,23 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     modal(`<h2>今、こういう食べ物でも食べたい？</h2><div class="foods">${foods.map(f => `<span>${f}</span>`).join('')}</div><div class="two"><button data-do="hungry" data-value="1">食べたい</button><button data-do="hungry">そうでもない</button></div>`);
   },
   hungry: v => { $('sheet').innerHTML = `<h2>${v ? 'じゃあ、おなかすいてるね。食べよう' : '別のものが食べたいのかも'}</h2><p class="hint">${v ? '好きなものでOK。' : '食べても、あとにしても大丈夫。'}ここで答えたことは記録に残りません。</p><button data-do="close" class="hot">OK</button>`; },
-  'new-group': () => modal(`<h2>グループを作る</h2><form data-form="group" class="line"><label class="sr" for="gname">グループの名前</label><input id="gname" placeholder="グループの名前" maxlength="${CONFIG.limits.groupName}"><button class="hot">作る</button></form><p class="hint">いまは1人で始まります。友だちの招待は、サーバーにつないだ後に使えます。</p><button data-do="close">やめる</button>`),
+  'new-group': () => modal(`<h2>グループを作る</h2><form data-form="group" class="line"><label class="sr" for="gname">グループの名前</label><input id="gname" placeholder="グループの名前" maxlength="${CONFIG.limits.groupName}"><button class="hot">作る</button></form><p class="hint">${remote ? '作ったら、チームの画面から仲間を呼べます。' : 'いまは1人で始まります。友だちの招待は、サーバーにつないだ後に使えます。'}</p><button data-do="close">やめる</button>`),
   close: closeModal,
-  'skip-day': async () => { gains.length = 0; view = await backend.skipDay(); closeModal(); bodyKey = ''; await go('battle'); },
+  logout: () => logout(),
+  invite: () => once('invite', async () => {
+    const r = await send({ type: 'group.invite', groupId: room! }); if (r?.type !== 'invite') return;
+    // LINE の中のブラウザでは Google ログインができないので、外のブラウザで開かせる
+    inviteLink = `${location.origin}/?join=${r.code}&openExternalBrowser=1`;
+    modal(`<h2>仲間を呼ぶ</h2><p class="hint">このリンクを送ると、同じチームに入れます。${CONFIG.inviteDays}日間使えます。</p><input readonly value="${esc(inviteLink)}" aria-label="招待リンク"><button class="hot" data-do="invite-send">送る</button><button data-do="close">閉じる</button>`);
+  }),
+  'invite-send': async () => {
+    try { if (navigator.share) await navigator.share({ text: '一緒に魔物を倒そう', url: inviteLink }); else { await navigator.clipboard.writeText(inviteLink); toast('リンクをコピーした'); } }
+    catch { /* 送るのをやめた */ }
+  },
+  'skip-day': async () => { gains.length = 0; view = await backend.skipDay!(); closeModal(); bodyKey = ''; await go('battle'); },
   reset: async (_, __, el) => {
     if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'もう一度押すと全部消えます'; return; }
-    gains.length = 0; view = await backend.reset(); drafts.clear(); bodyKey = ''; await go('battle');
+    gains.length = 0; view = await backend.reset!(); drafts.clear(); bodyKey = ''; await go('battle');
   },
 };
 document.addEventListener('click', e => {
@@ -502,3 +514,12 @@ document.addEventListener('visibilitychange', async () => { if (!document.hidden
 render();
 if (backend.isNew) modal(`<h2>みんなで倒す</h2><p>食事や今日の動きを記録すると、攻撃の力がたまります。力はチームのもの。<b>休む人がいると、敵が動きやすくなります。</b></p>${nameForm('', 'はじめる')}<p class="hint">${testNote()}</p>`);
 else void markRead();
+
+if (joined) toast(esc(joined));
+// 新しい版が出ていたら、手が空いている時に読み込み直す
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  const next = await versionNow();
+  const free = !busy && !fight?.running && !$<HTMLDialogElement>('modal').open && !(document.activeElement instanceof HTMLInputElement) && !drafts.size;
+  if (next && version && next !== version && free) location.reload();
+});

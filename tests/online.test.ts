@@ -1,0 +1,51 @@
+import { describe, expect, test } from 'bun:test';
+import { serve, type Answer, type Request } from '../src/app/online';
+import type { World } from '../src/app/world';
+import { seeded } from '../src/domain/rng';
+
+const NOW = Date.parse('2026-12-24T12:00:00+09:00'), rng = seeded('online');
+let w: World | null = null, n = 0;
+const ask = (user: string, req: Request, now = NOW) => { const out = serve(w, user, req, now, rng); if (out.changed) w = out.world; return out; };
+const cmd = (user: string, c: object, id = `c${n++}`) => ask(user, { type: 'command', cmd: { ...c, id } as never }).answer as Extract<Answer, { ok: boolean }>;
+
+describe('本物のサーバー', () => {
+  test('初めての人は名前を決める。招待がなければ自分のチーム、あれば同じチーム', () => {
+    expect(ask('a', { type: 'view' }).answer).toEqual({ needSignup: true });
+    ask('a', { type: 'signup', name: 'あ' });
+    const g = w!.groups[0]!.id, hp = w!.quests[0]!.maxHp;
+    const invite = cmd('a', { type: 'group.invite', groupId: g });
+    const code = invite.ok && invite.result.type === 'invite' ? invite.result.code : '';
+    expect(code.length).toBe(12);
+    ask('b', { type: 'signup', name: 'い', code });
+    expect(w!.members.filter(m => m.groupId === g).map(m => m.userId)).toEqual(['a', 'b']);
+    expect(w!.quests[0]!.maxHp).toBe(hp * 2);
+    expect(w!.groups.length).toBe(1);
+  });
+  test('使えない招待では登録しない。招待できるのは仲間だけ', () => {
+    expect(ask('c', { type: 'signup', name: 'う', code: 'nothing' }).answer).toMatchObject({ ok: false });
+    expect(w!.users.some(u => u.id === 'c')).toBe(false);
+    ask('c', { type: 'signup', name: 'う' });
+    expect(cmd('c', { type: 'group.invite', groupId: w!.groups[0]!.id }).ok).toBe(false);
+  });
+  test('別のチームの人の名前も記録も届かない', () => {
+    cmd('c', { type: 'record.add', input: { kind: 'weight', kg: 77.7 } });
+    const seen = JSON.stringify(ask('a', { type: 'view' }).answer);
+    expect(seen).not.toContain('うの隊'); expect(seen).not.toContain('77.7'); expect(seen).not.toContain('"c"');
+  });
+  test('知らない操作や壊れた形は、状態を変えずに断る。同じ id は人ごと', () => {
+    const before = JSON.stringify(w);
+    expect(cmd('a', { type: 'hack' }).ok).toBe(false);
+    expect(cmd('a', { type: 'message.send', groupId: w!.groups[0]!.id, text: 5 }).ok).toBe(false);
+    expect(cmd('a', { type: 'record.add', input: { kind: 'activity', level: 'length' } }).ok).toBe(false);
+    expect(cmd('a', { type: 'record.add', input: { kind: 'x' } }).ok).toBe(false);
+    expect(cmd('a', { type: 'member.poke', groupId: w!.groups[0]!.id, to: 'b', line: 'length' }).ok).toBe(false);
+    expect(JSON.stringify(w)).toBe(before);
+    cmd('a', { type: 'record.add', input: { kind: 'activity', level: 1 } }, 'same');
+    cmd('b', { type: 'record.add', input: { kind: 'activity', level: 1 } }, 'same');
+    expect(w!.records.filter(r => r.input.kind === 'activity').map(r => r.userId)).toEqual(['a', 'b']);
+  });
+  test('何も変わらない読み取りは、保存し直さない', () => {
+    ask('a', { type: 'view' });
+    expect(ask('a', { type: 'view' }, NOW + 1000).changed).toBe(false);
+  });
+});
