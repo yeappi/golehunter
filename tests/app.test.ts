@@ -24,8 +24,8 @@ describe('記録とAP', () => {
   test('1回の記録が、コピーされずに全グループへ届く', () => {
     run('a', meal());
     expect([ap('g1', 'a'), ap('g2', 'a'), ap('g1', 'b'), w.records.length]).toEqual([2, 2, 0, 1]);
-    expect(viewFor(w, 'b', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
-    expect(viewFor(w, 'c', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
+    expect(viewFor(w, 'b', NOW).feed[0]!.text).toBe('牛丼');
+    expect(viewFor(w, 'c', NOW).feed[0]!.text).toBe('牛丼');
   });
   test('分けて書いても、消して書き直しても、1日分のAPは同じ', () => {
     run('a', meal('朝')); run('a', meal('昼'));
@@ -36,8 +36,28 @@ describe('記録とAP', () => {
   test('会話ではAPは増えない。いいねは1日1回、付け外ししても増えない', () => {
     run('b', meal()); const recordId = w.records[0]!.id;
     run('a', { type: 'message.send', groupId: 'g1', text: 'やあ' }); expect(ap('g1', 'a')).toBe(0);
-    for (let i = 0; i < 3; i++) run('a', { type: 'like.toggle', groupId: 'g1', recordId });
+    for (let i = 0; i < 3; i++) run('a', { type: 'like.toggle', recordId });
     expect([ap('g1', 'a'), w.likes.length]).toEqual([1, 1]);
+  });
+});
+
+describe('全グループをまとめた活動欄', () => {
+  test('2つのグループで一緒の人の記録は1件。1回のいいねが両方に付き、1回で外れる', () => {
+    w.members.push({ groupId: 'g2', userId: 'b', ap: 0, joinedAt: 0 });
+    run('b', meal()); const recordId = w.records[0]!.id;
+    expect([viewFor(w, 'a', NOW).feed.length, viewFor(w, 'a', NOW).feedUnread]).toEqual([1, 1]);
+    run('a', { type: 'like.toggle', recordId });
+    expect(w.likes.map(l => l.groupId)).toEqual(['g1', 'g2']);
+    expect(viewFor(w, 'b', NOW).feed[0]).toMatchObject({ likes: 1 });
+    expect(viewFor(w, 'c', NOW).feed[0]).toMatchObject({ likes: 1, liked: false });
+    run('a', { type: 'like.toggle', recordId }); expect(w.likes.length).toBe(0);
+  });
+  test('一緒のグループがない人のいいねは断る。開くと未読が消える', () => {
+    run('b', meal());
+    expect(() => run('c', { type: 'like.toggle', recordId: w.records[0]!.id })).toThrow();
+    expect(viewFor(w, 'a', NOW + 1).feedUnread).toBe(1);
+    run('a', { type: 'tab.read', groupId: 'g1', tab: 'feed' }, NOW + 1);
+    expect(viewFor(w, 'a', NOW + 2).feedUnread).toBe(0);
   });
 });
 
@@ -54,7 +74,7 @@ describe('見える範囲', () => {
     run('a', { type: 'message.send', groupId: 'g1', text: '内緒話' });
     expect(JSON.stringify(viewFor(w, 'b', NOW))).not.toContain('秘密');
     expect(JSON.stringify(viewFor(w, 'c', NOW))).not.toContain('内緒話');
-    expect(() => run('b', { type: 'like.toggle', groupId: 'g1', recordId })).toThrow();
+    expect(() => run('b', { type: 'like.toggle', recordId })).toThrow();
   });
   test('後から入ったグループには、参加前の記録を見せない', () => {
     run('b', meal('昔の記録'));

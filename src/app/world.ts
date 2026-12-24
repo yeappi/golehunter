@@ -170,14 +170,14 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       if (next.length) m.reactions[cmd.reaction] = next; else delete m.reactions[cmd.reaction];
       return done;
     }
-    case 'like.toggle': {
-      memberOf(w, cmd.groupId, actor);
+    case 'like.toggle': {              // 1回押すと、その記録を一緒に見ている全グループに付く
       const r = w.records.find(x => x.id === cmd.recordId);
-      if (!r || !reaches(w, r, cmd.groupId)) throw new Rejected('記録が見つかりません');
+      const groups = r ? groupsOf(w, actor).filter(g => reaches(w, r, g)) : [];
+      if (!r || !groups.length) throw new Rejected('記録が見つかりません');
       if (r.userId === actor) throw new Rejected('自分の記録にはいいねできません');
-      const i = w.likes.findIndex(l => l.groupId === cmd.groupId && l.recordId === r.id && l.userId === actor);
-      if (i >= 0) { w.likes.splice(i, 1); return { type: 'ap', gained: 0 }; }
-      w.likes.push({ groupId: cmd.groupId, recordId: r.id, userId: actor });
+      const others = w.likes.filter(l => !(l.recordId === r.id && l.userId === actor));
+      if (others.length < w.likes.length) { w.likes = others; return { type: 'ap', gained: 0 }; }
+      w.likes.push(...groups.map(groupId => ({ groupId, recordId: r.id, userId: actor })));
       return { type: 'ap', gained: grant(w, actor, day, 'like') };
     }
     case 'quest.attack': {

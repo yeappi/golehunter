@@ -8,7 +8,7 @@ export const icon = {
   plus: svg('<path d="M12 5v14M5 12h14"/>'), check: svg('<path d="M5 13l4 4L19 7"/>'),
   send: svg('<path d="M5 12h13M12 5l7 7-7 7"/>'), sword: svg('<path d="M14.5 14.5L5 5V3h2l9.500 9.500M11 17l6-6M15 15l5 5"/>'),
   chat: svg('<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4a2 2 0 0 1-2-2z"/>'), feed: svg('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
-  me: svg('<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'),
+  me: svg('<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'), back: svg('<path d="M15 5l-7 7 7 7"/>'),
   heart: svg('<path d="M12 20s-7-4.500-7-10a4 4 0 0 1 7-2.500A4 4 0 0 1 19 10c0 5.500-7 10-7 10z"/>'), pen: svg('<path d="M4 20l1-4L16 5l3 3L8 19l-4 1z"/>'),
 };
 export const avatar = (u: User, cls = '') => `<span class="avatar ${cls}" style="--c:${u.color}" aria-hidden="true">${esc([...u.name][0] ?? '?')}</span>`;

@@ -40,8 +40,7 @@ function planOf(m: Mate, day: string): Plan[] {
   if (r() < 0.6) add(night + 60_000, () => [{ type: 'record.add', input: { kind: 'exercise', level: 0, minutes: 20 } }]);
   add(night + 120_000, w => {
     const other = w.records.filter(x => x.shared && x.userId !== m.id && x.day === day).at(-1);
-    return other ? groupsOf(w, m.id).filter(g => groupsOf(w, other.userId).includes(g)).slice(0, 1)
-      .map(groupId => ({ type: 'like.toggle', groupId, recordId: other.id })) : [];
+    return other ? [{ type: 'like.toggle', recordId: other.id }] : [];   // 同じグループでなければ断られる
   });
   const strike: Plan['make'] = w => groupsOf(w, m.id).flatMap(groupId => questOf(w, groupId)?.status === 'active'
     ? Array.from({ length: w.members.find(x => x.groupId === groupId && x.userId === m.id)!.ap }, () => ({ type: 'quest.attack' as const, groupId })) : []);

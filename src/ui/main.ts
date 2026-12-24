@@ -10,7 +10,8 @@ import { alliesHtml, battleFrame, foeHtml, hitPad, logHtml, reportHtml, setPad }
 import { chatBody, chatDock } from './screens/chat.js';
 import { feedBody } from './screens/feed.js';
 import { meBody } from './screens/me.js';
-import { activityHtml, mealLabel, moreHtml, powerHtml, recordFrame, strikeHtml, type Tray } from './screens/record.js';
+import { activityHtml, mealLabel, moreHtml, powerHtml, recordFrame, type Tray } from './screens/record.js';
+import { questList, roomList } from './screens/lists.js';
 import { headHtml, navHtml, stripHtml } from './screens/shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
@@ -19,8 +20,13 @@ const backend: Backend & TestTools = new LocalBackend(storage);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let view: AppView = await backend.view();
-let groupId = view.groups[0]!.id;
-let tab: TabId = 'battle';
+/** 読み直しても、開いていた討伐・トークに戻る */
+const placeInHistory = () => {
+  const s = history.state as { tab?: TabId; room?: string } | null;
+  return s?.room && (s.tab === 'battle' || s.tab === 'chat') && view.groups.some(g => g.id === s.room) ? { tab: s.tab, room: s.room } : null;
+};
+let tab: TabId = placeInHistory()?.tab ?? 'battle';
+let room: string | null = placeInHistory()?.room ?? null;   // 中に入っているグループ。null は一覧
 let openId: string | null = null;
 let tray: Tray = null;
 let level: number | null = null;
@@ -29,7 +35,7 @@ let allOpen = false;
 const drafts = new Map<string, string>();
 let bodyKey = '';
 
-const group = () => view.groups.find(g => g.id === groupId) ?? view.groups[0]!;
+const group = () => view.groups.find(g => g.id === room)!;   // 中に入っている時だけ使う
 const myAp = () => group().members.find(m => m.id === view.me.id)!.ap;
 const draft = (k: string) => drafts.get(k) ?? '';
 
@@ -53,41 +59,60 @@ function toast(html: string) {
 const painted = new WeakMap<HTMLElement, string>();
 function put(el: HTMLElement, html: string) { if (painted.get(el) !== html) { painted.set(el, html); el.innerHTML = html; } }
 function render(toEnd = false) {
-  const g = group(), body = $('body');
-  const key = tab === 'record' || tab === 'me' ? tab : `${tab}:${g.id}`;
+  const g = room ? group() : null, body = $('body');
+  const key = `${tab}:${room ?? ''}`;
   const moved = key !== bodyKey, atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+  const talking = tab === 'chat' && g, fighting = tab === 'battle' && g;
   bodyKey = key;
-  put($('head'), headHtml(view, g, tab));
-  put($('nav'), navHtml(g, tab));
-  put($('strip'), tab === 'chat' || tab === 'feed' ? stripHtml(g) : '');
-  if (moved) put($('dock'), tab === 'chat' ? chatDock(draft('message')) : '');
-  if (tab !== 'battle') { stage?.stop(); stage = null; }
+  put($('head'), headHtml(tab, g));
+  put($('nav'), navHtml(view, tab));
+  put($('strip'), talking ? stripHtml(talking) : '');
+  if (moved) { painted.delete($('dock')); put($('dock'), talking ? chatDock(draft(`message:${room}`)) : ''); }
+  if (!fighting) { stage?.stop(); stage = null; }
 
-  if (tab === 'battle') { if (moved) { painted.delete(body); put(body, battleFrame); } renderBattle(moved); }
-  if (tab === 'chat') put(body, chatBody(g, view.me.id, view.today, openId));
-  if (tab === 'feed') put(body, feedBody(g, view.today));
-  if (tab === 'me') put(body, meBody(view, openId, testNote()));
-  if (tab === 'record') {
+  if (fighting) { if (moved) { painted.delete(body); put(body, battleFrame); } renderBattle(moved); }
+  else if (talking) put(body, chatBody(talking, view.me.id, view.today, openId));
+  else if (tab === 'battle') put(body, questList(view));
+  else if (tab === 'chat') put(body, roomList(view));
+  else if (tab === 'feed') put(body, feedBody(view));
+  else if (tab === 'me') put(body, meBody(view, openId, testNote()));
+  else {
     if (moved) { painted.delete(body); put(body, recordFrame); }
-    put($('power'), powerHtml(view, g, gained)); put($('meal-label'), mealLabel(view));
-    put($('activity'), activityHtml(view)); put($('more'), moreHtml(view, tray, level)); put($('strike'), strikeHtml(view, g));
+    put($('power'), powerHtml(view, gained)); put($('meal-label'), mealLabel(view));
+    put($('activity'), activityHtml(view)); put($('more'), moreHtml(view, tray, level));
     body.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
   }
-  if (tab === 'chat' ? moved || atEnd || toEnd : false) body.scrollTop = body.scrollHeight;
+  if (talking && (moved || atEnd || toEnd)) body.scrollTop = body.scrollHeight;
   else if (moved) body.scrollTop = 0;
 }
 
-async function go(next: TabId, nextGroup = groupId) {
+/** 下タブを押すと必ず一覧から。room を渡すとその中へ入る */
+async function go(next: TabId, into: string | null = null, track = true) {
   if (busy) return;
   if (next !== tab) { gained = 0; tray = null; level = null; }
-  groupId = nextGroup; tab = next; openId = null;
+  const was = room;
+  tab = next; room = into; openId = null; allOpen = false;
+  if (track) {                                   // 端末の「戻る」で一覧に戻れるようにする
+    if (room) history[was ? 'replaceState' : 'pushState']({ tab, room }, '');
+    else if (was) history.back();
+  }
   render();
   await markRead();
 }
+window.addEventListener('popstate', () => {
+  const at = placeInHistory();
+  if ((at?.room ?? null) === room) return;
+  if (busy) { history.pushState({ tab, room }, ''); return; }
+  void go(at?.tab ?? tab, at?.room ?? null, false);
+});
 async function markRead() {
-  if (document.hidden || tab === 'record' || tab === 'me') return;
-  if (tab === 'battle') { await openBattle(); return; }
-  if (group().unread[tab]) { await send({ type: 'tab.read', groupId, tab }); render(); }
+  if (document.hidden) return;
+  if (tab === 'feed') {
+    const unread = view.groups.filter(g => g.unread.feed); if (!unread.length) return;
+    for (const g of unread) await send({ type: 'tab.read', groupId: g.id, tab: 'feed' });
+    render();
+  } else if (room && tab === 'battle') await openBattle();
+  else if (room && tab === 'chat' && group().unread.chat) { await send({ type: 'tab.read', groupId: room, tab: 'chat' }); render(); }
 }
 
 // ---- 討伐 ----
@@ -111,7 +136,7 @@ function renderBattle(fresh: boolean) {
   setPad(q.status !== 'active' ? 'next' : mine.ap < CONFIG.attackCost ? 'empty' : 'ready', mine.ap);
   $('skip').hidden = true;
 }
-function lock() { busy = true; skip = false; put($('head'), headHtml(view, group(), tab)); setPad('run', myAp()); $('skip').hidden = false; }
+function lock() { busy = true; skip = false; setPad('run', myAp()); $('skip').hidden = false; }
 function showHp(hp: number) { $('foe').innerHTML = foeHtml(group(), hp); }
 
 /** 開いた時に、留守中の仲間の攻撃を流してから結果を見せる */
@@ -120,7 +145,7 @@ async function openBattle() {
   const missed = g.attacks.filter(a => a.at > since && a.userId !== view.me.id);
   const reports = g.reports.filter(r => r.at > since);
   if (!missed.length && !reports.length) return;
-  await send({ type: 'tab.read', groupId, tab: 'battle' });
+  await send({ type: 'tab.read', groupId: g.id, tab: 'battle' });
   const shown = missed.slice(-6);
   if (shown.length && g.quest && stage) {
     let hp = Math.min(g.quest.maxHp, g.quest.hp + shown.reduce((s, a) => s + a.total, 0));
@@ -130,14 +155,15 @@ async function openBattle() {
     busy = false;
   }
   render();
-  if (reports.length) modal(`<h2>留守のあいだに</h2>${reports.slice(-3).reverse().map(r => reportHtml(group(), r, view.today)).join('')}<button data-do="close" class="hot">OK</button>`);
+  if (reports.length) modal(`<h2>留守のあいだに</h2>${reports.slice(-3).reverse().map(r => reportHtml(g, r, view.today)).join('')}<button data-do="close" class="hot">OK</button>`);
 }
 
 async function strike() {
   if (busy || !stage) return;
+  const g = group();
   busy = true;                                   // 連打で2回送らない
   hitPad(false);
-  const r = await send({ type: 'quest.attack', groupId });
+  const r = await send({ type: 'quest.attack', groupId: g.id });
   if (r?.type !== 'attack') { busy = false; render(); return; }
   const actor = stage, { attack, hpBefore } = r; // 結果はもう確定して保存済み。以下は見せ方だけ
   lock(); showHp(hpBefore); $('allies').innerHTML = alliesHtml(group(), allOpen);
@@ -147,11 +173,11 @@ async function strike() {
     const timer = window.setTimeout(finish, 2500);
     resolvePush = finish;
   }), () => skip, dealt => showHp(Math.max(0, hpBefore - dealt)));
-  busy = false;
   const won = group().reports.find(x => x.kind === 'won' && x.questId === attack.questId);
-  await send({ type: 'tab.read', groupId, tab: 'battle' });
+  await send({ type: 'tab.read', groupId: g.id, tab: 'battle' });
+  busy = false;
   render();
-  if (won) modal(`${reportHtml(group(), won, view.today)}<button data-do="close" class="hot">OK</button>`);
+  if (won) modal(`${reportHtml(g, won, view.today)}<button data-do="close" class="hot">OK</button>`);
 }
 
 // ---- 重ねて出す画面 ----
@@ -176,11 +202,12 @@ async function record(input: RecordInput, clear?: string) {
 
 const actions: Record<string, (value: string, id: string, el: HTMLElement) => unknown> = {
   tab: v => go(v as TabId),
+  enter: (v, id) => go(v as TabId, id),
+  back: () => go(tab),
   record: () => go('record'),
-  group: v => go(tab, v),
   open: (_, id) => { openId = openId === id ? null : id; render(); },
   react: async (reaction, messageId) => { await send({ type: 'message.react', messageId, reaction }); openId = null; render(); },
-  like: async (_, recordId) => { const r = await send({ type: 'like.toggle', groupId, recordId }); render(); if (r?.type === 'ap' && r.gained) toast(`${sword(r.gained, '+')} いいねの分`); },
+  like: async (_, recordId) => { const r = await send({ type: 'like.toggle', recordId }); render(); if (r?.type === 'ap' && r.gained) toast(`${sword(r.gained, '+')} いいねの分`); },
   tray: v => { tray = tray === v ? null : v as Tray; render(); },
   activity: v => record({ kind: 'activity', level: Number(v) }),
   level: v => { level = Number(v); render(); },
@@ -192,7 +219,7 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   attack: strike,
   push: () => { if (resolvePush) { hitPad(true); resolvePush(); } },
   skip: () => { skip = true; resolvePush?.(); },
-  next: async () => { await send({ type: 'quest.next', groupId }); render(); },
+  next: async () => { await send({ type: 'quest.next', groupId: room! }); render(); },
   allies: () => { allOpen = !allOpen; $('allies').innerHTML = alliesHtml(group(), allOpen); },
   rename: () => modal(`<h2>なまえを変える</h2>${nameForm(view.me.name, '変える')}<button data-do="close">やめる</button>`),
   hunger: () => {                                // 遊びの自己確認。記録も評価もしない
@@ -205,7 +232,7 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   'skip-day': async () => { view = await backend.skipDay(); closeModal(); bodyKey = ''; await go('battle'); },
   reset: async (_, __, el) => {
     if (el.dataset.sure !== '1') { el.dataset.sure = '1'; el.textContent = 'もう一度押すと全部消えます'; return; }
-    view = await backend.reset(); drafts.clear(); bodyKey = ''; await go('battle', view.groups[0]!.id);
+    view = await backend.reset(); drafts.clear(); bodyKey = ''; await go('battle');
   },
 };
 document.addEventListener('click', e => {
@@ -214,7 +241,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target as HTMLInputElement;
-  if (el.dataset.draft) drafts.set(el.dataset.draft, el.value);
+  if (el.dataset.draft) drafts.set(el.dataset.draft === 'message' ? `message:${room}` : el.dataset.draft, el.value);
 });
 
 const forms: Record<string, () => unknown> = {
@@ -222,8 +249,8 @@ const forms: Record<string, () => unknown> = {
   exercise: () => { if (level === null) { toast('きつさを選んでね'); return; } const m = draft('minutes').trim(); return record({ kind: 'exercise', level, minutes: m ? Number(m) : null }, 'minutes'); },
   weight: () => record({ kind: 'weight', kg: Number(draft('kg').replace('．', '.')) }, 'kg'),
   message: async () => {
-    const text = draft('message').trim(); if (!text) return;
-    drafts.delete('message'); $<HTMLInputElement>('message').value = '';
+    const groupId = room!, text = $<HTMLInputElement>('message').value.trim(); if (!text) return;
+    drafts.delete(`message:${groupId}`); $<HTMLInputElement>('message').value = '';
     if (await send({ type: 'message.send', groupId, text })) render(true);
   },
   name: async () => { if (await send({ type: 'profile.rename', name: $<HTMLInputElement>('name').value })) { closeModal(); render(); await markRead(); } },
