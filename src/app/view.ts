@@ -1,9 +1,10 @@
-import { CONFIG, POKES, type ReadId } from '../config.js';
+import { TASKS, POKES, type ReadId } from '../config.js';
 import { dayKey } from '../domain/day.js';
-import { grantKey, isAwake, type ApSource } from '../domain/points.js';
+import { cardOf, type TaskId } from '../domain/cards.js';
+import { grantKey, isAwake } from '../domain/points.js';
 import { actChance, daysLeft, enemyOf, isGuarded } from '../domain/quest.js';
 import { publicText, type RecordKind } from '../domain/records.js';
-import { groupsOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type User, type World } from './world.js';
+import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type User, type World } from './world.js';
 
 export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
@@ -30,8 +31,10 @@ export interface CareerView {
   groups: { id: string; name: string; won: number; lost: number; mine: number; total: number; worst: string }[];   // worst: 戦犯が最多の人
   killsBy: Record<string, number>; met: string[]; results: (ReportView & { groupName: string })[];
 }
+/** 自分の今日のカード。got は引いた結果で、まだなら null。敵ptの数字は渡さない */
+export interface CardView { id: TaskId; expect: number; mark: string; got: number | null }
 export interface AppView {
-  me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; earned: ApSource[];
+  me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; cards: CardView[];
   notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; career: CareerView;
 }
 
@@ -80,7 +83,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
         active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) }; }),
       quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status, stars: enemyOf(q).stars,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
-        menace: q.status === 'active' && actChance(q.usedByDay[today] ?? 0, q.members) >= 0.5 },
+        menace: q.status === 'active' && actChance(missedOf(w, g.id, today)) >= 0.5 },
       unread: { chat: fresh(messages, 'chat'), moved: Math.min(fresh(feed, 'chat'), fresh(feed, 'log')) > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },
     };
   });
@@ -118,6 +121,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
     goal: w.goals[userId] ?? null, career,
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),
-    earned: (Object.keys(CONFIG.apPerAction) as ApSource[]).filter(s => w.grants.includes(grantKey(userId, today, s))),
+    cards: TASKS.map(t => { const { kind } = cardOf(userId, today, t.id);
+      return { id: t.id, expect: kind.expect, mark: kind.mark, got: w.draws[grantKey(userId, today, t.id)] ?? null }; }),
   };
 }

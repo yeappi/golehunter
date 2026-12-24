@@ -1,8 +1,16 @@
 // 調整する数値と一覧はすべてここに置く（数値は仮）
 export const CONFIG = {
   dayStartHour: 4,            // 日本時間の午前4時で日付が切り替わる
-  apPerAction: { meal: 1, meal2: 1, meal3: 1, activity: 1, exercise: 1, weight: 1, like: 1 },
-  dailyTarget: 4,             // 1人が1日に使うAPの目安。敵の行動確率はグループ合計で見る
+  likeAp: 1,                  // いいねは1日1回、固定
+  // タスクカードの抽選。expect は画面に出す期待度で、信頼度（rate）の順番は崩さない
+  cards: [
+    { expect: 10, appear: 30, rate: 0.5, ap: [1, 3], up: [1, 4], pt: [3, 7], mark: '？' },
+    { expect: 30, appear: 35, rate: 0.6, ap: [1, 4], up: [1, 6], pt: [3, 7], mark: '？' },
+    { expect: 50, appear: 25, rate: 0.7, ap: [1, 6], up: [4, 9], pt: [8, 14], mark: '？？' },
+    { expect: 75, appear: 10, rate: 0.8, ap: [4, 9], up: [10, 10], pt: [16, 24], mark: '？？？' },
+  ] as const,
+  // 当たった時の上ブレ。jackpot の割合で jackpotAp、upper の割合で1つ上の幅
+  bonus: { jackpot: 0.1, jackpotAp: 10, upper: 0.2 },
   attackCost: 1,
   damageTiers: [
     { weight: 55, min: 3, max: 7 },
@@ -10,14 +18,15 @@ export const CONFIG = {
     { weight: 12, min: 18, max: 28 },
     { weight: 3, min: 40, max: 60 },
   ],
-  // 達成率がこの値「以上」なら、その確率で敵が動く（上から判定）
+  // 敵が動く確率。その日のカードの敵ptのうち、未達成の割合がこの値「以下」なら（上から判定）
   enemyActChance: [
-    { from: 1.5, chance: 0.05 },
-    { from: 1.0, chance: 0.15 },
-    { from: 0.5, chance: 0.35 },
-    { from: 0.01, chance: 0.55 },
-    { from: 0, chance: 0.75 },
+    { upTo: 0.15, chance: 0.05 },
+    { upTo: 0.35, chance: 0.15 },
+    { upTo: 0.6, chance: 0.35 },
+    { upTo: 0.85, chance: 0.55 },
+    { upTo: 1, chance: 0.75 },
   ],
+  heal: { heal10: 27, heal20: 54 },   // 1人あたりの回復量
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
   groupSlots: 3,
@@ -57,8 +66,8 @@ export interface EnemyDef {
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 111, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 189, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 148, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 70, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 300, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 510, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 400, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 190, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];

@@ -20,7 +20,7 @@ create index on records (user_id, at desc);
 -- 仲間に見せない値（実体重など）は、行ごと別の表に分ける
 create table record_private (record_id uuid primary key references records on delete cascade, user_id uuid not null references users on delete cascade, input jsonb not null);
 -- 同じ人・同じ日・同じ行動のAPは1回だけ
-create table grants (user_id uuid not null references users on delete cascade, day date not null, source text not null, primary key (user_id, day, source));
+create table grants (user_id uuid not null references users on delete cascade, day date not null, source text not null, ap int not null default 0 check (ap >= 0), primary key (user_id, day, source));
 
 create table messages (
   id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, user_id uuid references users on delete set null,

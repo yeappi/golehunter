@@ -9,7 +9,6 @@ export interface Quest {
   status: 'active' | 'won' | 'lost';
   endedDay: string | null;
   processedDays: number;          // 日締め済みの日数
-  usedByDay: Record<string, number>;
   guardUntil: number;             // この日番号より前は防御アップ
   dayCuts: number;
 }
@@ -22,17 +21,14 @@ export function newQuest(ids: { id: string; groupId: string }, members: number, 
   enemy = pickWeighted(rng, ENEMIES, e => e.appear)): Quest {
   const hp = enemy.hp * members;
   return { ...ids, enemyId: enemy.id, members, startDay: day, days: enemy.days, maxHp: hp, hp,
-    status: 'active', endedDay: null, processedDays: 0, usedByDay: {}, guardUntil: 0, dayCuts: 0 };
+    status: 'active', endedDay: null, processedDays: 0, guardUntil: 0, dayCuts: 0 };
 }
 
 export const daysLeft = (q: Quest, today: string) => Math.max(0, q.days - diffDays(q.startDay, today));
 export const isGuarded = (q: Quest, today: string) => diffDays(q.startDay, today) < q.guardUntil;
 
-/** 敵が動く確率。グループ全員の合計で見るので、休む人がいると上がる */
-export function actChance(used: number, members: number): number {
-  const rate = used / (members * CONFIG.dailyTarget);
-  return CONFIG.enemyActChance.find(r => rate >= r.from)!.chance;
-}
+/** 敵が動く確率。やらなかったカードの敵ptが多いほど上がる */
+export const actChance = (missed: number) => CONFIG.enemyActChance.find(r => missed <= r.upTo)!.chance;
 
 export function attack(q: Quest, today: string, rng: Rng): { quest: Quest; result: AttackResult } {
   if (q.status !== 'active') throw new Error('quest is not active');
@@ -46,14 +42,13 @@ export function attack(q: Quest, today: string, rng: Rng): { quest: Quest; resul
   const hits = Array.from({ length: count }, (_, i) => Math.floor(total / count) + (i < total % count ? 1 : 0));
   const hp = Math.max(0, q.hp - total);
   return {
-    quest: { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null,
-      usedByDay: { ...q.usedByDay, [today]: (q.usedByDay[today] ?? 0) + CONFIG.attackCost } },
+    quest: { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null },
     result: { tier, hits, total, guarded },
   };
 }
 
 /** 終わった日を順番に締める。同じ日は二度締めない */
-export function settle(q: Quest, today: string, rng: Rng): { quest: Quest; turns: EnemyTurn[] } {
+export function settle(q: Quest, today: string, rng: Rng, missedOn: (day: string) => number): { quest: Quest; turns: EnemyTurn[] } {
   const next = { ...q };
   const turns: EnemyTurn[] = [];
   while (next.status === 'active' && next.processedDays < diffDays(next.startDay, today)) {
@@ -62,13 +57,13 @@ export function settle(q: Quest, today: string, rng: Rng): { quest: Quest; turns
     next.processedDays = index + 1;
     if (index + 1 >= next.days) { next.status = 'lost'; next.endedDay = addDays(day, 1); break; }
     let action: EnemyAction | null = null, amount = 0;
-    if (rng() < actChance(next.usedByDay[day] ?? 0, next.members)) {
+    if (rng() < actChance(missedOn(day))) {
       const weights = enemyOf(next).actions;
       const canCut = next.dayCuts < CONFIG.maxDayCutsPerQuest && next.days - (index + 1) >= 2;
       const choices = (Object.keys(weights) as EnemyAction[]).filter(a => weights[a] > 0 && (a !== 'cutDay' || canCut));
       action = pickWeighted(rng, choices, a => weights[a]);
       if (action === 'heal10' || action === 'heal20') {
-        const hp = Math.min(next.maxHp, next.hp + (action === 'heal10' ? 10 : 20) * next.members);
+        const hp = Math.min(next.maxHp, next.hp + CONFIG.heal[action] * next.members);
         amount = hp - next.hp; next.hp = hp;
       }
       if (action === 'guard') { next.guardUntil = index + 1 + CONFIG.guard.days; amount = CONFIG.guard.days; }

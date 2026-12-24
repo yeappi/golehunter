@@ -174,3 +174,6 @@ dialog{width:min(420px,calc(100vw - 28px));max-height:86dvh;padding:0;border:0;b
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .act.is-lost .sprite,.result.is-lost .sprite{opacity:.4}
 @media (max-width:350px){.quest .row b{font-size:12px;letter-spacing:-.06em}.quest .left{font-size:11px}.quest .paper{padding-inline:8px}.foe-pic{width:48px}}
+.odds{display:flex;justify-content:space-between;gap:8px;padding:7px 2px 6px;border-top:2px dashed #ffffff14;font-size:11px;color:var(--sub);white-space:nowrap}.odds b{font-size:13px;color:var(--text)}.odds.is-50 span:first-child b{color:#ff9a87}.odds.is-75{color:#ffd27a}.odds.is-75 b{color:#ffd27a}.odds.hit{justify-content:flex-end;font-size:14px;font-weight:900;color:#ffd27a}.odds.dud{justify-content:flex-end;color:var(--dim)}
+.skip-meal{display:block;margin:0 0 6px auto;min-height:40px;padding:0 16px;border-radius:14px;background:var(--key);font-size:13px}
+@media (max-width:350px){.odds{font-size:10px}.odds b{font-size:11px}}

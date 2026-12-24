@@ -25,8 +25,8 @@ select pg_temp.ok('別グループの人には何も見えない', (select count
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
 select pg_temp.ok('本人には全部見える', (select count(*) = 3 from golehunter.records) and (select count(*) = 1 from golehunter.record_private) and (select count(*) = 1 from golehunter.goals) and (select count(*) = 1 from golehunter.notices));
 reset role;
-insert into golehunter.grants values ('00000000-0000-0000-0000-000000000001','2026-12-24','meal');
-select pg_temp.ok('同じ日の同じ行動でAPは2回付かない', pg_temp.fails($$insert into golehunter.grants values ('00000000-0000-0000-0000-000000000001','2026-12-24','meal')$$));
+insert into golehunter.grants values ('00000000-0000-0000-0000-000000000001','2026-12-24','meal',3);
+select pg_temp.ok('同じ日の同じ行動でAPは2回付かない', pg_temp.fails($$insert into golehunter.grants values ('00000000-0000-0000-0000-000000000001','2026-12-24','meal',3)$$));
 insert into golehunter.quests(group_id,enemy_id,members,start_day,days,max_hp,hp) values ('10000000-0000-0000-0000-000000000001','moth',2,'2026-12-24',3,222,222);
 select pg_temp.ok('1グループに戦闘中の敵は1体だけ', pg_temp.fails($$insert into golehunter.quests(group_id,enemy_id,members,start_day,days,max_hp,hp) values ('10000000-0000-0000-0000-000000000001','moth',2,'2026-12-24',3,222,222)$$));
 insert into golehunter.pokes(group_id,from_user,to_user,line,day) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',0,'2026-12-24');

@@ -1,5 +1,6 @@
 import { CONFIG, POKES, REACTIONS } from '../config.js';
 import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
+import { cardOf, missedShare, rollAp, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { attack, newQuest, settle, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
@@ -38,6 +39,7 @@ export interface World {
   version: 2; nextId: number; advancedAt: number;
   users: User[]; groups: Group[]; members: Member[];
   records: StoredRecord[]; grants: string[];
+  draws: Record<string, number>;  // 付与の鍵 → 抽選で出たAP（0は外れ）
   messages: Message[]; likes: Like[];
   quests: Quest[]; attacks: Attack[]; reports: Report[];
   pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
@@ -46,7 +48,7 @@ export interface World {
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, done: [] });
+  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, done: [] });
 
 const newId = (w: World, prefix: string) => `${prefix}${w.nextId++}`;
 export const groupsOf = (w: World, userId: string) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
@@ -61,14 +63,20 @@ const memberOf = (w: World, groupId: string, userId: string) => {
 };
 
 /** 1回の行動を、所属する全グループのAPに反映する */
-function grant(w: World, userId: string, day: string, source: ApSource): number {
+function grant(w: World, userId: string, day: string, source: ApSource, roll: () => number): number {
   const key = grantKey(userId, day, source);
   if (w.grants.includes(key)) return 0;
   w.grants.push(key);
-  const ap = CONFIG.apPerAction[source];
+  const ap = roll();
+  w.draws[key] = ap;
   for (const m of w.members) if (m.userId === userId) m.ap += ap;
   return ap;
 }
+
+/** そのグループで、その日にやらなかったカードの敵ptの割合 */
+export const missedOf = (w: World, groupId: string, day: string) => missedShare(
+  w.members.filter(m => m.groupId === groupId && m.joinedAt < dayStart(addDays(day, 1))).map(m => m.userId), day,
+  (u, task) => w.grants.includes(grantKey(u, day, task)));
 
 export function startQuest(w: World, groupId: string, day: string, rng: Rng) {
   const members = w.members.filter(m => m.groupId === groupId).length;
@@ -104,7 +112,7 @@ function countResult(w: World, r: Report) {
 }
 /** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
 export function upgrade(w: World): World {
-  w.notices ??= []; w.goals ??= {}; w.pokes ??= [];
+  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {};
   for (const r of w.reports) { r.asleep ??= []; r.culprit ??= []; }
   if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
   for (const t of w.tallies) { t.guilty ??= 0; t.slept ??= 0; }
@@ -132,7 +140,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
       // 決着の翌日になっても誰も始めなければ、次の敵が自動で現れる
       if (!q || (q.status !== 'active' && q.endedDay! < today)) { startQuest(w, g.id, today, rng); continue; }
       if (q.status !== 'active') continue;
-      const { quest, turns } = settle(q, today, rng);
+      const { quest, turns } = settle(q, today, rng, d => missedOf(w, g.id, d));
       w.quests[w.quests.indexOf(q)] = quest;
       for (const t of turns) report(w, quest, 'day', t.day, at, t);
       if (quest.status === 'lost') {
@@ -148,6 +156,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
 
 function trim(w: World, today: string) {
   w.grants = w.grants.filter(k => diffDays(k.split(':')[1]!, today) <= 2);
+  for (const k of Object.keys(w.draws)) if (!w.grants.includes(k)) delete w.draws[k];
   const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
   w.attacks = w.attacks.filter(a => keep.has(a.questId));
   w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300); w.pokes = w.pokes.slice(-300);
@@ -204,9 +213,11 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       }
       // 食事は1日3枠。何回目かで付与の鍵を分けるので、消して書き直しても増えない
       const eaten = cmd.input.kind === 'meal' ? w.records.filter(r => r.userId === actor && r.day === day && r.input.kind === 'meal').length : 0;
-      const gained = grant(w, actor, day, cmd.input.kind === 'meal' ? (['meal', 'meal2', 'meal3'] as const)[Math.min(eaten, 2)]! : cmd.input.kind);
+      const task: TaskId = cmd.input.kind === 'meal' ? (['meal', 'meal2', 'meal3'] as const)[Math.min(eaten, 2)]! : cmd.input.kind;
+      const drawn = !w.grants.includes(grantKey(actor, day, task));
+      const gained = grant(w, actor, day, task, () => rollAp(cardOf(actor, day, task).kind, rng));
       w.records.push({ id: newId(w, 'rec'), userId: actor, day, at: now, input: cmd.input, deltaKg, gained, shared: true });
-      return { type: 'ap', gained };
+      return { type: 'ap', gained, drawn };
     }
     case 'record.share': ownRecord(cmd.recordId).shared = cmd.shared; return done;
     case 'record.delete': {            // 付与済みのAPはそのまま。同じ日に書き直しても増えない
@@ -243,7 +254,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       if (others.length < w.likes.length) { w.likes = others; return { type: 'ap', gained: 0 }; }
       w.likes.push(...groups.map(groupId => ({ groupId, recordId: r.id, userId: actor })));
       w.notices.push({ id: newId(w, 'n'), to: r.userId, from: actor, at: now, groupId: groups[0]!, about: { recordId: r.id } });
-      return { type: 'ap', gained: grant(w, actor, day, 'like') };
+      return { type: 'ap', gained: grant(w, actor, day, 'like', () => CONFIG.likeAp) };
     }
     case 'member.poke': {              // 記録した瞬間から、もう煽れない
       memberOf(w, cmd.groupId, actor);

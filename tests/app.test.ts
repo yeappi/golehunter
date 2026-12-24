@@ -23,17 +23,24 @@ beforeEach(() => {
 describe('記録とAP', () => {
   test('1回の記録が、コピーされずに全グループへ届く', () => {
     run('a', meal());
-    expect([ap('g1', 'a'), ap('g2', 'a'), ap('g1', 'b'), w.records.length]).toEqual([1, 1, 0, 1]);
+    expect([ap('g1', 'a'), ap('g2', 'a'), ap('g1', 'b'), w.records.length]).toEqual([10, 10, 0, 1]);
     expect(viewFor(w, 'b', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
     expect(viewFor(w, 'c', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
   });
   test('食事は1日3枠。4回目や、消して書き直した分は増えない', () => {
-    run('a', meal('朝')); run('a', meal('昼')); expect(ap('g1', 'a')).toBe(2);
+    run('a', meal('朝')); run('a', meal('昼')); expect(ap('g1', 'a')).toBe(20);
     run('a', { type: 'record.delete', recordId: w.records[0]!.id }); run('a', meal('朝'));
-    expect(ap('g1', 'a')).toBe(2);
-    run('a', meal('夜')); run('a', meal('夜食')); expect(ap('g1', 'a')).toBe(3);
-    run('a', meal(), NOW + DAY_MS); expect(ap('g1', 'a')).toBe(4);
-    expect(viewFor(w, 'a', NOW + DAY_MS).earned).toEqual(['meal']);
+    expect(ap('g1', 'a')).toBe(20);
+    run('a', meal('夜')); run('a', meal('夜食')); expect(ap('g1', 'a')).toBe(30);
+    run('a', meal(), NOW + DAY_MS); expect(ap('g1', 'a')).toBe(40);
+    expect(viewFor(w, 'a', NOW + DAY_MS).cards.filter(c => c.got !== null).map(c => c.id)).toEqual(['meal']);
+  });
+  test('外れたカードは引き直せない。起きてる扱いにはなる', () => {
+    expect(apply(w, 'a', { ...meal(), id: 'm1' } as Command, NOW, high)).toMatchObject({ gained: 0, drawn: true });
+    expect(run('a', meal())).toMatchObject({ drawn: true });
+    w.records = [];
+    expect(run('a', meal())).toMatchObject({ gained: 0, drawn: false });
+    expect(viewFor(w, 'a', NOW).groups[0]!.members.find(m => m.id === 'a')!.active).toBe(true);
   });
   test('会話ではAPは増えない。いいねは1日1回、付け外ししても増えない', () => {
     run('b', meal()); const recordId = w.records[0]!.id;
@@ -162,11 +169,11 @@ describe('討伐', () => {
     run('a', meal());
     const one = run('a', { type: 'quest.attack', groupId: 'g1' }, NOW, 'same'), hp = questOf(w, 'g1')!.hp;
     expect(run('a', { type: 'quest.attack', groupId: 'g1' }, NOW, 'same')).toEqual(one);
-    expect([ap('g1', 'a'), questOf(w, 'g1')!.hp, w.attacks.length]).toEqual([0, hp, 1]);
+    expect([ap('g1', 'a'), questOf(w, 'g1')!.hp, w.attacks.length]).toEqual([9, hp, 1]);
   });
   test('片方のグループで攻撃しても、もう片方のAPと敵は変わらない', () => {
     run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
-    expect(ap('g2', 'a')).toBe(1); expect(questOf(w, 'g2')!.hp).toBe(questOf(w, 'g2')!.maxHp);
+    expect(ap('g2', 'a')).toBe(10); expect(questOf(w, 'g2')!.hp).toBe(questOf(w, 'g2')!.maxHp);
   });
   test('APがなければ攻撃できない', () => expect(() => run('a', { type: 'quest.attack', groupId: 'g1' })).toThrow());
   test('倒すと勝利とMVPが残り、次の敵へ進める。二人が同時に押しても敵は1体', () => {

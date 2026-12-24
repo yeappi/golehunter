@@ -94,7 +94,7 @@ function renderBoard(body: HTMLElement) {
   for (const t of TASKS) {
     const el = $(`task-${t.id}`);
     if (t.id === 'activity' || t.id === 'exercise') { put(el, slideHtml(view, t.id, t.name)); syncSlide(t.id); }
-    else put(el, t.id === 'weight' ? weightHtml(view) : mealHtml(view, t.id === 'meal' ? 0 : t.id === 'meal2' ? 1 : 2, t.name, mealOpen));
+    else put(el, t.id === 'weight' ? weightHtml(view) : mealHtml(view, t.id, t.id === 'meal' ? 0 : t.id === 'meal2' ? 1 : 2, t.name, mealOpen));
   }
   board.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
 }
@@ -272,7 +272,7 @@ async function record(input: RecordInput, clear?: string) {
   if (input.kind === 'meal') mealOpen = false;
   if (input.kind === 'activity' || input.kind === 'exercise') picked.delete(input.kind);
   render();
-  toast(r.gained ? `${sword(r.gained, '+')} 力がたまった` : '記録した');
+  toast(!r.drawn ? '記録した' : r.gained ? `🎁 ${sword(r.gained, '+')} 力がたまった` : 'ガセ…');
 }
 /** 「記録する」から来た時は、クエストを開く */
 async function toTasks() { sub = 'quest'; await go('battle'); }
@@ -288,6 +288,7 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   record: toTasks,
   sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },
   task: async v => { if (!sending.has('task')) { sending.add('task'); try { await record(slideInput(v as SlideKind, levelOf(v as SlideKind))); } finally { sending.delete('task'); } } },
+  'meal-skip': async () => { if (!sending.has('meal')) { sending.add('meal'); try { await record({ kind: 'meal', text: '食べてない' }); } finally { sending.delete('meal'); } } },
   'meal-open': () => { mealOpen = !mealOpen; render(); document.getElementById('meal')?.focus(); },
   open: (_, id) => { openId = openId === id ? null : id; render(); },
   react: async (reaction, messageId) => { await send({ type: 'message.react', messageId, reaction }); openId = null; render(); },

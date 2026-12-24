@@ -5,7 +5,7 @@ import { isAwake } from '../../domain/points.js';
 import { Rejected } from '../../app/commands.js';
 import { apply, groupsOf, questOf, type World } from '../../app/world.js';
 import { addDays, dayKey, dayStart } from '../../domain/day.js';
-import type { Rng } from '../../domain/rng.js';
+import { seeded, type Rng } from '../../domain/rng.js';
 
 interface Mate { id: string; name: string; color: string; effort: number; meals: string[]; lines: string[] }
 export const MATES: Mate[] = [
@@ -19,11 +19,6 @@ export const MATES: Mate[] = [
     lines: ['階段つかいました', '週末は歩きます'] },
 ];
 
-function seeded(text: string): Rng {
-  let h = 2166136261;
-  for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
 type Body = Command extends infer C ? C extends { id: string } ? Omit<C, 'id'> : never : never;
 interface Plan { at: number; id: string; make: (w: World) => Body[] }
 

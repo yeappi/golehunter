@@ -6,7 +6,7 @@ ui/       画面と演出。計算も抽選もしない
 data/     backend.ts … 画面から見たサーバーの形
   local/    ブラウザ内の仮サーバーと、仮の仲間（mates.ts）
 app/      commands.ts 操作の一覧 → world.ts 実行 → view.ts 見せてよい情報だけ取り出す
-domain/   日付・記録・AP・クエストの純粋なルール
+domain/   日付・記録・AP・カードの抽選（cards）・クエストの純粋なルール
 config.ts 数値と一覧
 ```
 依存は上から下への一方向。

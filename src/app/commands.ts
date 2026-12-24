@@ -21,7 +21,7 @@ export type Command = { id: string } & (
 );
 export type Result =
   | { type: 'done' }
-  | { type: 'ap'; gained: number }
+  | { type: 'ap'; gained: number; drawn?: boolean }   // drawn: この操作でカードを引いた
   | { type: 'group'; groupId: string }
   | { type: 'attack'; attack: Attack; hpBefore: number };
 
