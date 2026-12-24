@@ -44,12 +44,13 @@ export const REACTIONS = ['草', 'えらい', '了解'] as const;
 export type EnemyAction = 'heal10' | 'heal20' | 'guard' | 'cutDay';
 export interface EnemyDef {
   id: string; name: string; appear: number; days: number;
+  stars: number;                           // クエストカードに出す手ごわさの目安
   hp: number;                              // 1人あたり
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', appear: 40, days: 3, hp: 111, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', appear: 30, days: 5, hp: 189, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', appear: 25, days: 4, hp: 148, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', appear: 5, days: 3, hp: 70, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 111, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 189, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 148, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 70, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];

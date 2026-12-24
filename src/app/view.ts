@@ -12,9 +12,9 @@ export interface Raid { questId: string; enemyName: string; userId: string; at: 
 export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number }
 export interface QuestView {
   id: string; enemyId: string; enemyName: string; hp: number; maxHp: number; status: 'active' | 'won' | 'lost';
-  daysLeft: number; guarded: boolean; menace: boolean;
+  daysLeft: number; guarded: boolean; menace: boolean; stars: number;
 }
-export interface ReportView extends Report { enemyId: string; enemyName: string; sleepers: string; culprits: string[] }   // 名前にしたもの
+export interface ReportView extends Report { enemyId: string; enemyName: string; sleepers: string; culprits: string[]; mvps: string[] }   // 名前にしたもの
 export interface GroupView {
   id: string; name: string; members: MemberView[]; messages: Message[]; feed: FeedItem[]; raids: Raid[]; pokes: PokeView[];
   quest: QuestView | null; attacks: Attack[]; reports: ReportView[];
@@ -62,7 +62,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     const sum = (u: string, day?: string) => attacks.reduce((s, a) => s + (a.userId === u && (!day || a.day === day) ? a.total : 0), 0);
     const messages = w.messages.filter(m => m.groupId === g.id);
     const reports = w.reports.filter(r => r.groupId === g.id && r.at >= joinedAt)
-      .map((r): ReportView => ({ ...r, enemyId: w.quests.find(x => x.id === r.questId)?.enemyId ?? 'moth', enemyName: enemyName(r.questId), culprits: r.culprit.map(nameOf),
+      .map((r): ReportView => ({ ...r, enemyId: w.quests.find(x => x.id === r.questId)?.enemyId ?? 'moth', enemyName: enemyName(r.questId), culprits: r.culprit.map(nameOf), mvps: r.mvp.map(nameOf),
         sleepers: r.asleep.length > 1 && r.asleep.length >= ids.length ? '全員' : r.asleep.length > 2 ? `${nameOf(r.asleep[0]!)}たち${r.asleep.length}人` : r.asleep.map(nameOf).join('と') }));
     const feed = w.records.filter(r => reaches(w, r, g.id)).slice(-120).map((r): FeedItem => {
       const likes = w.likes.filter(l => l.groupId === g.id && l.recordId === r.id);
@@ -76,7 +76,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
       pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
       members: ids.map(m => ({ ...userOf(m.userId), ap: m.ap,
         active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) })),
-      quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status,
+      quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status, stars: enemyOf(q).stars,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
         menace: q.status === 'active' && actChance(q.usedByDay[today] ?? 0, q.members) >= 0.5 },
       unread: { chat: fresh(messages, 'chat'), moved: fresh(feed, 'chat') > 0, battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },

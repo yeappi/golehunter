@@ -216,6 +216,10 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     modal(`<h2>${esc(g.members.find(m => m.id === to)!.name)}を煽る</h2><div class="pokes">${POKES.map((t, i) => `<button data-do="poke-send" data-id="${to}" data-value="${i}" ${said.includes(i) ? 'disabled' : ''}>${t}</button>`).join('')}</div><p class="hint">相手の通知に届いて、会話にも流れます。</p><button data-do="close">やめる</button>`);
   },
   'poke-send': async (line, to) => { closeModal(); if (room && await send({ type: 'member.poke', groupId: room, to, line: Number(line) })) render(true); },
+  report: (groupId, id) => {
+    const g = view.groups.find(x => x.id === groupId), r = g?.reports.find(x => x.id === id);
+    if (g && r) modal(`<h2>${esc(r.enemyName)}</h2>${reportHtml(g, r, view.today)}<button data-do="close" class="hot">閉じる</button>`);
+  },
   tray: v => { tray = tray === v ? null : v as Tray; render(); },
   activity: v => record({ kind: 'activity', level: Number(v) }),
   level: v => { level = Number(v); render(); },
