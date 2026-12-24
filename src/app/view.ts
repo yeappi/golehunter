@@ -63,7 +63,7 @@ function raidsOf(attacks: Attack[], nameOf: (questId: string) => string, userNam
   const chain = new Map<string, number>();
   for (const a of attacks) if (a.from) chain.set(a.from, (chain.get(a.from) ?? 0) + 1);
   const featsOf = (a: Attack): string[] => [
-    ...(a.dice?.length === 3 && !a.auto && handOf(a.dice).hand === 'pin' ? ['ピンゾロ'] : []), ...(a.kind === 'slay' ? ['一撃必殺'] : []),
+    ...(a.dice?.length === 3 && !a.auto && handOf(a.dice).hand === 'pin' ? ['ピンゾロ'] : []), ...(a.kind === 'slay' ? ['一撃必殺'] : []), ...(a.foeHeal ? [`ヒフミで敵が${a.foeHeal}回復`] : []),
     ...(a.extra === 'rush' && (chain.get(a.id) ?? 0) > 1 ? [`${chain.get(a.id)}連チャン`] : []), ...((a.bet ?? 0) > 1 ? [`倍プッシュ×${2 ** a.bet!}`] : []),
     ...(a.gift ? [`${userName(a.gift)}へ置き土産`] : []), ...(a.heal?.to === 'all' ? ['みんなの力+1'] : a.heal?.user ? [`${userName(a.heal.user)}に力+${a.heal.n}`] : []),
     ...(typeof a.end === 'string' ? [`${userName(a.end)}が寝ててリレー中断`] : [])];

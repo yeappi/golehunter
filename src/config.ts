@@ -2,22 +2,24 @@
 export const CONFIG = {
   dayStartHour: 4,            // 日本時間の午前4時で日付が切り替わる
   likeAp: 1,                  // いいねは1日1回、固定
-  // タスクカードの抽選。expect は画面に出す期待度で、信頼度（rate）の順番は崩さない
+  // タスクカードの抽選。expect は画面に出す期待度。
+  // odds は [上ぶれ, 期待どおり, ガセ, ハズレ] の割合（%）。ガセは0ではなく「期待より少ない」。under・as・over はそのAPの幅
   cards: [
-    { expect: 10, appear: 30, rate: 0.5, ap: [1, 3], up: [1, 4], pt: [3, 7], mark: '？' },
-    { expect: 30, appear: 35, rate: 0.6, ap: [1, 4], up: [1, 6], pt: [3, 7], mark: '？' },
-    { expect: 50, appear: 25, rate: 0.7, ap: [1, 6], up: [4, 9], pt: [8, 14], mark: '？？' },
-    { expect: 75, appear: 10, rate: 0.8, ap: [4, 9], up: [10, 10], pt: [16, 24], mark: '？？？' },
+    { expect: 10, appear: 30, odds: [15, 70, 0, 15], under: [1, 1], as: [1, 2], over: [3, 10], pt: [3, 7], mark: '？' },
+    { expect: 30, appear: 35, odds: [15, 45, 30, 10], under: [1, 2], as: [3, 4], over: [5, 10], pt: [3, 7], mark: '？' },
+    { expect: 50, appear: 25, odds: [15, 50, 29, 6], under: [1, 4], as: [5, 6], over: [7, 10], pt: [8, 14], mark: '？？' },
+    { expect: 75, appear: 10, odds: [15, 60, 22, 3], under: [1, 6], as: [7, 9], over: [10, 10], pt: [16, 24], mark: '？？？' },
   ] as const,
-  // 当たった時の上ブレ。jackpot の割合で jackpotAp、upper の割合で1つ上の幅
-  bonus: { jackpot: 0.1, jackpotAp: 10, upper: 0.2 },
+  // 上ぶれのうち、jackpot の割合で jackpotAp（全画面の演出）
+  bonus: { jackpot: 0.4, jackpotAp: 10 },
   // 開封の演出。色が1段上がる割合は、当たりのほうを高くする（色が上がるほど信頼できる）
-  reveal: { upOnHit: 0.4, upOnMiss: 0.15, charge: [450, 1050] as const, perStep: 200 },
+  reveal: { upOnHit: 0.4, upOnUnder: 0.35, upOnMiss: 0.15, charge: [450, 1050] as const, perStep: 200 },
   attackCost: 1,
   auto: { minutesBefore: 10, power: 0.5 },   // 日付が変わる少し前（3:50）に、余ったAPで自動攻撃。強までで、特殊攻撃も出ない
   // サイコロの攻撃。出目は本物の確率のまま。強さは 0ミス 1弱 2中 3強 4会心 5特大 で、出目ごとの割合（%）で決まる
   dice: {
-    spread: { none: [35, 40, 18, 5, 1.5, .5], low: [10, 50, 30, 8, 1.5, .5], high: [0, 35, 45, 15, 4, 1], shigoro: [0, 0, 45, 35, 15, 5], zoro: [0, 0, 0, 50, 33, 17], pin: [0, 0, 0, 0, 40, 60], hifumi: [70, 15, 0, 0, 0, 15] },
+    spread: { none: [35, 40, 18, 5, 1.5, .5], low: [10, 50, 30, 8, 1.5, .5], high: [0, 35, 45, 15, 4, 1], shigoro: [0, 0, 45, 35, 15, 5], zoro: [0, 0, 0, 50, 33, 17], pin: [0, 0, 0, 0, 40, 60], hifumi: [50, 0, 0, 0, 25, 25] },   // ヒフミは大勝負。ミスの枠は敵の回復
+    foeHeal: [36, 56],                        // ヒフミを外すと敵がこれだけ回復する
     // multi は1回分、all は今日記録した人1人分
     power: { graze: [2, 4], poke: [4, 7], slash: [8, 12], multi: [4, 5], heavy: [17, 22], thrust: [15, 20], crit: [36, 45], cleave: [56, 70], all: [18, 21] },
     multi: [50, 28, 15, 7],                   // 連撃が2〜5回になる割合
@@ -41,7 +43,7 @@ export const CONFIG = {
   ],
   // 偶然出る承認攻撃。仲間の承認がそろうと発動し、3:50までにそろわなければ不発。need は引いた人以外のうちの割合
   strong: { chance: 0.02, min: 90, max: 110, need: 0.5 },
-  gaugePer: 180,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
+  gaugePer: 250,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
   heal: { heal10: 27, heal20: 54 },   // 1人あたりの回復量
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
@@ -115,8 +117,8 @@ export interface EnemyDef {
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 540, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 910, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 720, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 345, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 755, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 1275, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 1010, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 485, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];

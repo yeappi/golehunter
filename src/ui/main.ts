@@ -4,7 +4,7 @@ import { CONFIG, HUNGER_FOODS, LINES, NO_MEAL, POKES, TABS, type ItemKind, type 
 import type { RecordInput } from '../domain/records.js';
 import { LocalBackend } from '../data/local/backend.js';
 import type { Backend, TestTools } from '../data/backend.js';
-import { risesOf } from '../domain/cards.js';
+import { gradeOf, risesOf } from '../domain/cards.js';
 import { DAY_MS, addDays, dayStart } from '../domain/day.js';
 import { itemName } from '../domain/items.js';
 import { Fight } from './fight.js';
@@ -140,6 +140,7 @@ function syncSlide(kind: SlideKind) {
   if (input.value !== String(level)) input.value = String(level);
   input.setAttribute('aria-valuetext', levelName(kind, level));
   $(`v-${kind}`).innerHTML = levelHtml(kind, level);
+  input.closest('.q')!.classList.toggle('ready', level >= 0);
 }
 /** 飛んできた先の、入力欄の上に出す案内 */
 function tipHtml(): string {
@@ -320,15 +321,19 @@ async function record(input: RecordInput, clear?: string) {
     const card = view.cards.find(c => c.got !== null && was.cards.find(x => x.id === c.id)?.got === null), el = card && document.querySelector<HTMLElement>(`#task-${slotOf(card.id)} .q`);
     if (!card || !el) return;
     app.inert = true; $('body').scrollTop = 0;   // 剣の行き先を画面に出しておく
-    const rank = rankOf(card.expect), counts = [...document.querySelectorAll<HTMLElement>('.foes .sword')], now = counts.map(c => Number(c.textContent));
-    await playReveal({ card: el, name: el.querySelector('.n b')!.textContent!, expect: card.expect, rank, gained: r.gained, steps: risesOf(rank, r.gained, Math.random), targets: counts,
+    const rank = rankOf(card.expect), grade = gradeOf(CONFIG.cards[rank]!, r.gained), counts = [...document.querySelectorAll<HTMLElement>('.foes .sword')], now = counts.map(c => Number(c.textContent));
+    await playReveal({ card: el, name: el.querySelector('.n b')!.textContent!, expect: card.expect, rank, gained: r.gained, under: grade === 'under', steps: risesOf(rank, grade, Math.random), targets: counts,
       onLand: (t, n) => { counts[t]!.lastChild!.textContent = String(now[t]! += n); counts[t]!.animate([{ scale: 1.7, color: '#fff' }, { scale: 1 }], { duration: 170 }); } });
   } finally { app.inert = false; busy = false; painted.delete($('q-head')); render(); if (gifts) { sfx.found(); toast(`${sword(gifts, '+')} 枕元に置いてあった力`); } }
 }
 /** 「記録する」から来た時は、クエストを開く */
 async function toTasks() { sub = 'quest'; await go('battle'); $('body').scrollTop = 0; }
 /** スライダーの物を記録する。一言が書いてあれば添える */
-const recordSlide = (kind: SlideKind) => once('task', () => { const key = `memo-${kind}`; return record(slideInput(kind, levelOf(kind), draft(key).trim()), key); });
+const recordSlide = (kind: SlideKind) => once('task', () => {
+  const key = `memo-${kind}`;
+  if (levelOf(kind) < 0) { toast('つまみを右に動かして選ぶ'); document.getElementById(`slide-${kind}`)?.animate([0, 8, -4, 6, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 280 }); return; }
+  return record(slideInput(kind, levelOf(kind), draft(key).trim()), key);
+});
 /** 送信中の二度押しを無視 */
 async function once(key: string, run: () => unknown) { if (sending.has(key)) return; sending.add(key); try { await run(); } finally { sending.delete(key); } }
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CONFIG, ENEMIES } from '../src/config';
 import { addDays, dayKey, dayStart } from '../src/domain/day';
-import { cardOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
+import { cardOf, gradeOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
 import { actChance, approvalsFor, gaugeParts, newQuest, pickPlace, settle } from '../src/domain/quest';
 import { seeded } from '../src/domain/rng';
 import { SURE, extraOf, handOf, isRare, nextBet, reachOf, showOf, throwDice, type Extra } from '../src/domain/dice';
@@ -45,24 +45,32 @@ test('期限を過ぎると失敗し、終わった日が残る', () => {
   expect([q.status, q.endedDay]).toEqual(['lost', addDays(q.startDay, q.days)]);
 });
 describe('タスクカード', () => {
-  test('同じ人・同じ日なら同じカード。高い期待度ほど当たりやすい', () => {
+  test('同じ人・同じ日なら同じカード。ハズレは期待度が高いほど少なく、全体で約1割', () => {
     expect(cardOf('a', '2026-12-24', 'meal')).toEqual(cardOf('a', '2026-12-24', 'meal'));
-    const rates = CONFIG.cards.map(c => c.rate);
-    expect(rates).toEqual([...rates].sort((a, b) => a - b));
-    expect(Math.max(...rates)).toBeLessThan(1);
+    const miss = CONFIG.cards.map(c => c.odds[3]);
+    expect(miss).toEqual([...miss].sort((a, b) => b - a));
+    for (const c of CONFIG.cards) expect(c.odds.reduce((s, n) => s + n, 0)).toBe(100);
+    const all = CONFIG.cards.reduce((s, c) => s + c.appear * c.odds[3] / 100, 0);
+    expect(all).toBeGreaterThan(8); expect(all).toBeLessThan(12);
   });
-  test('外れは0。どのカードでも10が出る', () => {
+  test('ハズレは0。どのカードでも10が出る。ガセは期待より少ないAP', () => {
     for (const c of CONFIG.cards) {
       expect(rollAp(c, high)).toBe(0);
       expect(rollAp(c, low)).toBe(10);
+      const r = seeded(`幅${c.expect}`);
+      for (let n = 0; n < 2000; n++) {
+        const ap = rollAp(c, r), g = gradeOf(c, ap);
+        if (g === 'under') expect(ap).toBeLessThan(c.as[0]);
+        expect(ap).toBeLessThanOrEqual(10);
+      }
     }
   });
-  test('開封の色は、上がるほど当たっている割合が高い', () => {
-    const r = seeded('色'), hit = [0, 0, 0, 0], all = [0, 0, 0, 0];
-    CONFIG.cards.forEach((c, i) => { for (let n = 0; n < c.appear * 2000; n++) { const ap = rollAp(c, r), end = i + risesOf(i, ap, r); all[end]!++; if (ap) hit[end]!++; } });
-    const rate = all.map((n, i) => hit[i]! / n);
-    for (let i = 1; i < 4; i++) expect(rate[i]!).toBeGreaterThan(rate[i - 1]! + 0.03);
-    expect(rate[3]!).toBeLessThan(0.95);     // 金でもガセることがある
+  test('開封の色は、上がるほど当たりも平均のAPも大きい。金でもガセる', () => {
+    const r = seeded('色'), ap = [0, 0, 0, 0], all = [0, 0, 0, 0]; let under = 0;
+    CONFIG.cards.forEach((c, i) => { for (let n = 0; n < c.appear * 2000; n++) { const got = rollAp(c, r), g = gradeOf(c, got), end = i + risesOf(i, g, r); all[end]!++; ap[end]! += got; if (end === 3 && g === 'under') under++; } });
+    const mean = all.map((n, i) => ap[i]! / n);
+    for (let i = 1; i < 4; i++) expect(mean[i]!).toBeGreaterThan(mean[i - 1]!);
+    expect(under).toBeGreaterThan(0);
   });
   test('未達成の割合は0から1', () => {
     expect(missedShare(['a', 'b'], '2026-12-24', () => true)).toBe(0);
@@ -95,7 +103,7 @@ describe('サイコロの攻撃', () => {
   });
   test('シゴロは中以上、ゾロ目は強以上、ピンゾロは会心以上。目ありの4〜6はミスしない', () => {
     const rng = seeded('floor'), min: Record<string, number> = {};
-    for (let i = 0; i < 60000; i++) { const t = throwDice(rng, o), h = handOf(t.dice).hand; min[h] = Math.min(min[h] ?? 9, t.level); expect(t.level === 0).toBe(!t.hits.length); }
+    for (let i = 0; i < 60000; i++) { const t = throwDice(rng, o), h = handOf(t.dice).hand; min[h] = Math.min(min[h] ?? 9, t.level); expect(t.level === 0).toBe(!t.hits.length); if (h === 'hifumi') expect(t.level === 0 || t.level >= 4).toBe(true); }
     expect(min).toEqual({ none: 0, low: 0, high: 1, shigoro: 2, zoro: 3, pin: 4, hifumi: 0 });
   });
   test('最低保証と上限を守る', () => { const rng = seeded('cap'); for (let i = 0; i < 3000; i++) { expect(throwDice(rng, { ...o, floor: 3 }).level).toBeGreaterThanOrEqual(3); const t = throwDice(rng, { ...o, floor: 1, cap: 3 }); expect(t.level >= 1 && (t.level <= 3)).toBe(true); } });

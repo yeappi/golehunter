@@ -289,6 +289,12 @@ describe('直す・余ったAP', () => {
     });
     test('枕元の力は、日付が変わると消える', () => { hit(0.6, [0.5, 0, 0.5]); advance(w, NOW + DAY_MS, high); expect(run('b', meal(), NOW + DAY_MS)).toEqual({ type: 'ap', gained: 10, drawn: true }); });
     test('1人のチームでは、仲間が要る物は出ない', () => { w.members = w.members.filter(m => m.userId !== 'b'); const r = hit(0.97, [0]); expect(r.attack.extra).toBe('heal'); expect(r.attack.heal!.to).toBe('me'); });
+    test('ヒフミは大ダメージか、敵の回復', () => {
+      const q = () => questOf(w, 'g1')!, go = (list: number[]) => { run('a', { type: 'quest.attack', groupId: 'g1' }, NOW, `h${n++}`, script(list)); return w.attacks.at(-1)!; };
+      q().hp = 500; const bad = go([...dice(1, 2, 3), 0, 0, 0]); expect(bad).toMatchObject({ level: 0, total: 0, foeHeal: 36 }); expect(q().hp).toBe(536);
+      w.members.find(m => m.userId === 'a')!.spirit = false;
+      const good = go([...dice(1, 2, 3), 0.9, 0, 0]); expect(good.level).toBeGreaterThanOrEqual(4); expect(q().hp).toBe(536 - good.total);
+    });
     test('ミスの次は必ず当たる。突きは防御を無視する', () => {
       const go = (list: number[]) => { run('a', { type: 'quest.attack', groupId: 'g1' }, NOW, `m${n++}`, script(list)); return w.attacks.at(-1)!; };
       expect(go([...dice(1, 3, 6), 0])).toMatchObject({ kind: 'miss', total: 0 }); expect(go([...dice(1, 3, 6), 0]).level).toBe(1);

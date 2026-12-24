@@ -42,7 +42,7 @@ create unique index one_active_quest on quests (group_id) where status = 'active
 create table attacks (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   user_id uuid references users on delete set null, day date not null, at timestamptz not null default now(),
-  tier int not null, hits int[] not null, total int not null check (total >= 0), guarded boolean not null, auto boolean not null default false, strong boolean not null default false,
+  tier int not null, hits int[] not null, total int not null check (total >= 0), foe_heal int, guarded boolean not null, auto boolean not null default false, strong boolean not null default false,
   dice int[], level int check (level between 0 and 5), kind text, extra text check (extra in ('rush', 'double', 'relay', 'gift', 'heal')),
   from_attack uuid references attacks on delete cascade,   -- 連チャンやリレーで続いた時の、最初の攻撃
   gifted boolean not null default false, ended jsonb, gift_to uuid, heal jsonb, bet int);

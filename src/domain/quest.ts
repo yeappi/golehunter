@@ -22,6 +22,7 @@ export interface AttackResult {
   tier: number; hits: number[]; total: number; guarded: boolean; auto?: boolean; strong?: boolean;   // strong: 承認攻撃
   dice?: number[]; level?: number; kind?: Kind; extra?: Extra; from?: string;                         // from: 連チャンやリレーで続いた時の、最初の攻撃
   gifted?: boolean;                // 置き土産で強くなった
+  foeHeal?: number;                // ヒフミを外して、敵が回復した量
   end?: number[] | string;         // 連チャンが終わった出目、またはリレーを止めた人
   gift?: string;                   // 置き土産の相手
   heal?: { to: 'me' | 'one' | 'all'; n: number; user?: string; later?: boolean; got?: string[] };   // later: 寝ているので枕元に置いた。got: 全員の時、もらった仲間

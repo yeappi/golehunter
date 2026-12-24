@@ -173,8 +173,8 @@ export class Fight {
   private async throw(dice: readonly number[], p: Show) {
     const s = this.stage, got: number[] = []; this.slots(got); this.box.classList.toggle('backspin', p.scene === 'reverse');
     for (let i = 0; i < 3; i++) {
-      const near = i === 2 ? reachOf(dice) : null, hot = !!near && near !== 'hifumi';
-      if (hot) { this.box.classList.add('reach'); this.shout(p.aura[2] >= 2 ? V.hot : V.reach, p.aura[2] >= 2 ? 2 : 0); sfx.reach(); s.zoom = .05; } else if (near) { this.cheer(V.bad, 1); s.push = -.25; }
+      const near = i === 2 ? reachOf(dice) : null, hot = !!near;
+      if (hot) { this.box.classList.add('reach'); this.shout(p.aura[2] >= 2 ? V.hot : V.reach, p.aura[2] >= 2 ? 2 : 0); sfx.reach(); s.zoom = .05; }
       this.roll(hot); await this.until('spin'); wake();
       if (p.scene === 'stutter' && i === 1) { this.box.classList.add('freeze'); s.freeze = .38; await this.hold_(380); this.box.classList.remove('freeze'); }
       if (p.scene === 'nostop' && i === 2) await this.noStop();
@@ -188,7 +188,7 @@ export class Fight {
     const { hand, eye } = handOf(dice), rare = isRare(hand), pin = hand === 'pin', [x, y] = s.at(this.host.me);
     this.slots(got, rare); this.past = [[...dice], ...this.past].slice(0, 5); $('hist').innerHTML = pastHtml(this.past, true);
     if (rare) { sfx.up(pin ? 5 : 3); s.flash = .06; s.shake = pin ? 14 : 6; s.burst(x + 25, y - 60, pin ? 44 : 18, pin ? 230 : 140, GOLD); this.call(handName(hand, eye), 'gold', pin ? 1300 : 800); await this.wait(pin ? 900 : 480); }
-    else if (hand === 'hifumi') { sfx.dud(); await this.wait(480); }
+    else if (hand === 'hifumi') { sfx.reach(); s.shake = 10; this.call(handName(hand, eye), '', 800); await this.wait(600); }
   }
 
   // ---- 攻撃を見せる ----
@@ -198,8 +198,16 @@ export class Fight {
     sfx.dud(); s.shake = 5; s.burst(x + 28, y + 4, 16, 110, ['#c9b8ae', '#8d7c74', '#5c4f4a']);
     if (!fake) { await this.wait(760); s.down = ''; }
   }
+  /** ヒフミを外した。こけた上に、敵のゲージが戻る */
+  private async foeHealed(id: string, n: number) {
+    const s = this.stage; await this.stumble(id, true);
+    this.hp = Math.min(this.quest.maxHp, this.hp + n); this.drawHp(); sfx.dud(); s.push = .6; s.shake = 8;
+    s.burst(206, s.ground - 30, 34, 130, ['#58d68a', '#b6f5cd']); this.call(`敵が${n}回復`, '', 1400);
+    s.nums.push({ v: `+${n}`, x: 196, y: s.ground - 30, t: 0, life: 1.4, size: 44, color: '#58d68a' }); await this.wait(1100); s.down = '';
+  }
   private async blow(a: Hit & { userId: string }) {
     const s = this.stage, id = a.userId, mine = id === this.host.me, level = a.level ?? (a.tier ?? 0) + 1, kind = a.kind ?? 'slash'; s.bring(id);
+    if (a.foeHeal) return this.foeHealed(id, a.foeHeal);
     if (!a.hits.length) return this.stumble(id);
     if (level >= 4 && mine) { this.mark(id, 3, any(V.me.crit)); await this.wait(420); } else if (level === 3 && mine) { this.mark(id, 0, any(V.me.strong)); await this.wait(150); }
     if (level >= 4) await s.hush(this.fast ? 0 : level === 5 ? 650 : 420, this.wait, .95);
@@ -345,6 +353,7 @@ export class Fight {
       if (a.strong) { s.charge = null; $('panel').hidden = true; await s.fire(a.userId, a, () => this.fast || this.quitting, () => { this.hurt(a.userId, a.total); setTimeout(() => this.cheer(V.crit, 2, 3, a.userId), 400); }); this.panel(); continue; }
       s.show(a.userId);
       if (a.gifted || (a.level ?? 0) >= 4 && !a.auto) { this.mark(a.userId, 3, any(V.relay)); await this.wait(300); if (a.dice?.length === 3) { this.slots(a.dice, isRare(handOf(a.dice).hand), a.userId, true); await this.wait(350); } s.gifts = s.gifts.filter(x => x !== a.userId); await this.blow(a); this.slots([]); }
+      else if (a.foeHeal) await this.foeHealed(a.userId, a.foeHeal);
       else if (!a.total) await this.stumble(a.userId);
       else await s.replay(a.userId, a, () => this.fast || this.quitting, () => this.hurt(a.userId, a.total));
       const h = a.heal; if (h && (h.user === this.host.me || h.got?.includes(this.host.me)) && !h.later) await this.present(a.userId, h.n);
@@ -355,7 +364,7 @@ export class Fight {
     if (this.running || !list.length) return;
     this.begin(); this.setPad('run');
     const shown = list.slice(-6), me = this.host.me;
-    this.hp = Math.min(this.quest.maxHp, this.hp + shown.reduce((n, a) => n + a.total, 0)); this.stage.defeated = false;
+    this.hp = Math.min(this.quest.maxHp, this.hp + shown.reduce((n, a) => n + a.total - (a.foeHeal ?? 0), 0)); this.stage.defeated = false;
     for (const a of shown) { if (a.day === today && a.total) { const n = (this.dealt[a.userId] ?? 0) - a.total; if (n > 0) this.dealt[a.userId] = n; else delete this.dealt[a.userId]; }
       const h = a.heal; if (h && (h.user === me || h.got?.includes(me)) && !h.later) this.ap = Math.max(0, this.ap - h.n); }
     this.seen = new Set(Object.keys(this.dealt)); this.setPad('run'); this.drawHp(); this.drawAllies();

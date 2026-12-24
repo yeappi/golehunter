@@ -6,7 +6,7 @@ import { itemDays, isGraded, lastDay, mergeable, rollPrize, succeeds, type Item,
 import { extraOf, handOf, isRare, nextBet, die, roll, throwDice, type Extra, type Throw } from '../domain/dice.js';
 import { approvalsFor, damaged, daysLeft, isGuarded, newQuest, pickPlace, resultOf, settle, strongAttack, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
-import type { Rng } from '../domain/rng.js';
+import { between, type Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
 import { groupsOf, newId, questOf, reaches, walletOf } from './find.js';
 import { claimSubs, dealSubs, type SubState } from './subs.js';
@@ -203,7 +203,10 @@ function strike(w: World, actor: string, q0: Quest, now: number, rng: Rng): Resu
   const extra = extraOf(rng, t, can);
   m.ap -= CONFIG.attackCost; m.spirit = !t.level;
   w.quests[w.quests.indexOf(q0)] = { ...q0, ...(q0.whet ? { whet: q0.whet.filter(u => u !== actor) } : {}), ...(q0.gifts ? { gifts: q0.gifts.filter(g => g.to !== actor) } : {}) };
-  const first: AttackResult = { ...resultOf(q0, day, t), ...(extra ? { extra } : {}), ...(gifted ? { gifted } : {}) };
+  // ヒフミを外すと敵が回復する。満タンより上には増えない
+  const foeHeal = !t.level && handOf(t.dice).hand === 'hifumi' ? Math.min(q0.maxHp - q0.hp, between(rng, ...D.foeHeal as unknown as [number, number])) : 0;
+  if (foeHeal) { const q = questOf(w, groupId)!; w.quests[w.quests.indexOf(q)] = { ...q, hp: q.hp + foeHeal }; }
+  const first: AttackResult = { ...resultOf(q0, day, t), ...(extra ? { extra } : {}), ...(gifted ? { gifted } : {}), ...(foeHeal ? { foeHeal } : {}) };
   // 承認攻撃は、出目とも威力とも関係なく偶然出る。1つ待っている間は出ない
   const approval = () => {
     if (questOf(w, groupId)!.status === 'active' && others.length && !w.strongs.some(x => x.groupId === groupId && x.status === 'wait') && rng() < CONFIG.strong.chance)

@@ -8,6 +8,7 @@ interface Dot { x: number; y: number; vx: number; vy: number; g: number; size: n
 
 export interface Reveal {
   card: HTMLElement; name: string; expect: number; rank: number; gained: number;
+  under: boolean;                    // ガセ（期待より少ない）。しょぼく開く
   steps: number;                     // 色が上がる回数
   targets: HTMLElement[];            // モンスターごとの残り攻撃数
   onLand: (target: number, count: number) => void;
@@ -77,13 +78,14 @@ export async function playReveal(r: Reveal): Promise<void> {
     hurry = false;
     rank = r.rank + r.steps; layer.classList.remove('hold', 'charge', `r${r.rank}`); layer.className = `r${rank}`;
     if (!r.gained) {
-      layer.classList.add('miss'); prize.textContent = 'ガセ'; sfx.dud(); if (!calm) burst(26, 130, SMOKE, -160, 13);
+      layer.classList.add('miss'); prize.textContent = 'ハズレ'; sfx.dud(); if (!calm) burst(26, 130, SMOKE, -160, 13);
       await wait(620); return;
     }
-    layer.classList.add('open'); if (jackpot) layer.classList.add('jackpot');
+    layer.classList.add('open'); if (jackpot) layer.classList.add('jackpot'); if (r.under) layer.classList.add('under');
     prize.innerHTML = `<b>+${r.gained}</b><small>AP</small>`;
-    if (jackpot) { sfx.jackpot(); buzz([60, 40, 60, 40, 160]); } else { sfx.open(r.gained); buzz(45); }
-    if (!calm) burst(jackpot ? 170 : 26 + r.gained * 9, jackpot ? 720 : 330 + r.gained * 28, jackpot ? [...COLORS[3]!, '#fff', '#ff4b38'] : COLORS[rank]!);
+    if (jackpot) { sfx.jackpot(); buzz([60, 40, 60, 40, 160]); } else if (r.under) { sfx.dud(); buzz(12); } else { sfx.open(r.gained); buzz(45); }
+    if (!calm && r.under) burst(14, 130, SMOKE, -160, 11);
+    else if (!calm) burst(jackpot ? 170 : 26 + r.gained * 9, jackpot ? 720 : 330 + r.gained * 28, jackpot ? [...COLORS[3]!, '#fff', '#ff4b38'] : COLORS[rank]!);
     if (jackpot && !calm) { await wait(420); burst(90, 560, COLORS[3]!); await wait(780); } else await wait(480);
     // 回収。APが剣になって、それぞれのモンスターへ飛ぶ
     if (calm || hurry) { r.targets.forEach((_, t) => r.onLand(t, r.gained)); await wait(300); return; }
