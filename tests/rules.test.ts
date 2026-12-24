@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { CONFIG, ENEMIES } from '../src/config';
 import { addDays, dayKey, dayStart } from '../src/domain/day';
-import { cardOf, missedShare, rollAp } from '../src/domain/cards';
+import { cardOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
 import { actChance, newQuest, settle } from '../src/domain/quest';
+import { seeded } from '../src/domain/rng';
 import { publicText } from '../src/domain/records';
 
 const low = () => 0, high = () => 0.999999;
@@ -53,6 +54,13 @@ describe('タスクカード', () => {
       expect(rollAp(c, high)).toBe(0);
       expect(rollAp(c, low)).toBe(10);
     }
+  });
+  test('開封の色は、上がるほど当たっている割合が高い', () => {
+    const r = seeded('色'), hit = [0, 0, 0, 0], all = [0, 0, 0, 0];
+    CONFIG.cards.forEach((c, i) => { for (let n = 0; n < c.appear * 2000; n++) { const ap = rollAp(c, r), end = i + risesOf(i, ap, r); all[end]!++; if (ap) hit[end]!++; } });
+    const rate = all.map((n, i) => hit[i]! / n);
+    for (let i = 1; i < 4; i++) expect(rate[i]!).toBeGreaterThan(rate[i - 1]! + 0.03);
+    expect(rate[3]!).toBeLessThan(0.95);     // 金でもガセることがある
   });
   test('未達成の割合は0から1', () => {
     expect(missedShare(['a', 'b'], '2026-12-24', () => true)).toBe(0);

@@ -11,6 +11,8 @@ export const CONFIG = {
   ] as const,
   // 当たった時の上ブレ。jackpot の割合で jackpotAp、upper の割合で1つ上の幅
   bonus: { jackpot: 0.1, jackpotAp: 10, upper: 0.2 },
+  // 開封の演出。色が1段上がる割合は、当たりのほうを高くする（色が上がるほど信頼できる）
+  reveal: { upOnHit: 0.4, upOnMiss: 0.15, charge: [450, 1050] as const, perStep: 200 },
   attackCost: 1,
   damageTiers: [
     { weight: 55, min: 3, max: 7 },

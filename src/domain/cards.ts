@@ -28,3 +28,10 @@ export function missedShare(userIds: string[], day: string, done: (userId: strin
   }
   return total ? missed / total : 0;
 }
+/** 開封中に色が上がる回数。結果が決まった後の見せ方で、結果は変えない */
+export function risesOf(rank: number, gained: number, rng: Rng): number {
+  const chance = gained ? CONFIG.reveal.upOnHit : CONFIG.reveal.upOnMiss;
+  let n = 0;
+  while (rank + n < CONFIG.cards.length - 1 && rng() < chance) n++;
+  return n;
+}

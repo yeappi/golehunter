@@ -4,12 +4,15 @@ import { CONFIG, HUNGER_FOODS, POKES, TABS, TASKS, type PageId, type TabId } fro
 import type { RecordInput } from '../domain/records.js';
 import { LocalBackend } from '../data/local/backend.js';
 import type { Backend, TestTools } from '../data/backend.js';
+import { risesOf } from '../domain/cards.js';
 import { Stage } from './battle.js';
+import { playReveal } from './reveal.js';
+import { toggleSound, wake } from './sound.js';
 import { esc, lineup, sword } from './html.js';
 import { alliesHtml, battleFrame, foeHtml, hitPad, logHtml, reportHtml, setPad } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
 import { meBody } from './screens/me.js';
-import { levelName, mealHtml, questHeadHtml, recordedLevel, slideHtml, slideInput, startLevel, subHtml, tasksFrame, weightHtml, type SlideKind } from './screens/tasks.js';
+import { levelName, mealFormHtml, mealHtml, questHeadHtml, rankOf, recordedLevel, slideHtml, slideInput, startLevel, subHtml, tasksFrame, weightHtml, type SlideKind } from './screens/tasks.js';
 import { questList } from './screens/lists.js';
 import { noticeBody } from './screens/notice.js';
 import { statsBody } from './screens/stats.js';
@@ -70,7 +73,8 @@ function render(toEnd = false) {
   const key = `${tab}:${room ?? ''}`, moved = key !== bodyKey;
   const fighting = tab === 'battle' && g;
   bodyKey = key;
-  put($('head'), headHtml(tab, g));
+  const listing = tab === 'battle' && !g;
+  $('head').classList.toggle('is-subs', listing); put($('head'), listing ? subHtml(view, sub) : headHtml(tab, g));
   put($('nav'), navHtml(view, tab));
   $('rail').hidden = tab !== 'chat'; if (tab === 'chat') put($('rail'), railHtml(view, room));
   if (!fighting) { stage?.stop(); stage = null; }
@@ -85,8 +89,7 @@ function render(toEnd = false) {
 }
 /** 討伐の一覧。クエスト（今日のタスク）とモンスターを切り替える */
 function renderBoard(body: HTMLElement) {
-  if (!body.querySelector('.subs')) { painted.delete(body); body.innerHTML = '<div id="subs"></div><div id="board"></div>'; }
-  put($('subs'), subHtml(view, sub));
+  if (!body.querySelector('#board')) { painted.delete(body); body.innerHTML = '<div id="board"></div>'; }
   const board = $('board');
   if (sub === 'monster') { put(board, questList(view)); return; }
   if (!board.querySelector('.tasks')) { painted.delete(board); board.innerHTML = tasksFrame; }
@@ -96,6 +99,7 @@ function renderBoard(body: HTMLElement) {
     if (t.id === 'activity' || t.id === 'exercise') { put(el, slideHtml(view, t.id, t.name)); syncSlide(t.id); }
     else put(el, t.id === 'weight' ? weightHtml(view) : mealHtml(view, t.id, t.id === 'meal' ? 0 : t.id === 'meal2' ? 1 : 2, t.name, mealOpen));
   }
+  put($('meal-form'), mealFormHtml(view, mealOpen));
   board.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
 }
 const levelOf = (kind: SlideKind) => picked.get(kind) ?? startLevel(view, kind);
@@ -105,7 +109,7 @@ function syncSlide(kind: SlideKind) {
   if (input.value !== String(level)) input.value = String(level);
   input.setAttribute('aria-valuetext', levelName(kind, level));
   $(`v-${kind}`).textContent = done !== null && done !== level ? `${levelName(kind, level)}に直す` : levelName(kind, level);
-  input.parentElement!.querySelector<HTMLButtonElement>('.check')!.disabled = done === level;
+  input.parentElement!.querySelector<HTMLButtonElement>('.tap')!.disabled = done === level;
 }
 /** チームの入口に重ねて出す全画面 */
 let pageKey = '';
@@ -266,13 +270,24 @@ const nameForm = (value: string, label: string) => `<form data-form="name" class
 
 // ---- 操作 ----
 async function record(input: RecordInput, clear?: string) {
-  const r = await send({ type: 'record.add', input });
-  if (r?.type !== 'ap') return;
-  if (clear) { drafts.delete(clear); (document.activeElement as HTMLElement | null)?.blur?.(); }
-  if (input.kind === 'meal') mealOpen = false;
-  if (input.kind === 'activity' || input.kind === 'exercise') picked.delete(input.kind);
-  render();
-  toast(!r.drawn ? '記録した' : r.gained ? `🎁 ${sword(r.gained, '+')} 力がたまった` : 'ガセ…');
+  if (busy) return;
+  busy = true; wake();                           // 開封が終わるまで、画面の描き替えと移動を止める
+  const app = $('app'), was = view;
+  try {
+    const r = await send({ type: 'record.add', input });
+    if (r?.type !== 'ap') return;
+    if (clear) { drafts.delete(clear); (document.activeElement as HTMLElement | null)?.blur?.(); }
+    if (input.kind === 'meal') mealOpen = false;
+    if (input.kind === 'activity' || input.kind === 'exercise') picked.delete(input.kind);
+    if (!r.drawn) { toast('記録した'); return; }
+    // 今回引いたカードを、前の画面データとの差から見つける
+    const card = view.cards.find(c => c.got !== null && was.cards.find(x => x.id === c.id)?.got === null), el = card && document.querySelector<HTMLElement>(`#task-${card.id} .card`);
+    if (!card || !el) return;
+    app.inert = true; put($('meal-form'), mealFormHtml(view, mealOpen)); $('body').scrollTop = 0;   // 剣の行き先を画面に出しておく
+    const rank = rankOf(card.expect), counts = [...document.querySelectorAll<HTMLElement>('.foes .sword')], now = counts.map(c => Number(c.textContent));
+    await playReveal({ card: el, name: TASKS.find(t => t.id === card.id)!.name, expect: card.expect, rank, gained: r.gained, steps: risesOf(rank, r.gained, Math.random), targets: counts,
+      onLand: (t, n) => { counts[t]!.lastChild!.textContent = String(now[t]! += n); counts[t]!.animate([{ scale: 1.7, color: '#fff' }, { scale: 1 }], { duration: 170 }); } });
+  } finally { app.inert = false; busy = false; painted.delete($('q-head')); render(); }
 }
 /** 「記録する」から来た時は、クエストを開く */
 async function toTasks() { sub = 'quest'; await go('battle'); }
@@ -286,10 +301,11 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   back: () => { if (!busy) history.back(); },
   'close-page': closePage,
   record: toTasks,
+  sound: () => { toggleSound(); render(); },
   sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },
   task: async v => { if (!sending.has('task')) { sending.add('task'); try { await record(slideInput(v as SlideKind, levelOf(v as SlideKind))); } finally { sending.delete('task'); } } },
   'meal-skip': async () => { if (!sending.has('meal')) { sending.add('meal'); try { await record({ kind: 'meal', text: '食べてない' }); } finally { sending.delete('meal'); } } },
-  'meal-open': () => { mealOpen = !mealOpen; render(); document.getElementById('meal')?.focus(); },
+  'meal-open': () => { mealOpen = !mealOpen; render(); document.getElementById('meal')?.focus({ preventScroll: true }); $('meal-form').scrollIntoView({ block: 'nearest' }); },
   open: (_, id) => { openId = openId === id ? null : id; render(); },
   react: async (reaction, messageId) => { await send({ type: 'message.react', messageId, reaction }); openId = null; render(); },
   like: async (_, recordId) => { const r = await send({ type: 'like.toggle', recordId }); render(); if (r?.type === 'ap' && r.gained) toast(`${sword(r.gained, '+')} いいねの分`); },
