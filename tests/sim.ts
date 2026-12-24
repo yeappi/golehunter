@@ -39,9 +39,9 @@ function play(team: number[]) {
     }
     const use = (u: string, kinds: ItemKind[]) => { for (const it of [...w.wallets[u]?.items ?? []]) if (kinds.includes(it.kind) && act(u, { type: 'item.use', groupId: 'g', itemId: it.id })) used++; };
     const shop = (u: string) => { if (!items) return; while (act(u, { type: 'gacha.draw' })) draws++; for (const g of [0, 1]) while (act(u, { type: 'item.merge', grade: g, kind: GRADED[Math.floor(rng() * 3)] })); };
-    for (const u of up) {
+    for (const u of [...up, ...up]) {                // 2周目は、後の人からもらった力の分
       shop(u); if (isGuarded(q(), day)) use(u, ['brk']);
-      while (fight() && w.members.find(m => m.userId === u)!.ap > 0) { use(u, ['whet']); act(u, { type: 'quest.attack', groupId: 'g' }); for (const x of w.strongs) if (x.status === 'wait') for (const y of up) act(y, { type: 'strong.approve', strongId: x.id }); }
+      while (fight() && w.members.find(m => m.userId === u)!.ap > 0) { use(u, ['whet']); act(u, { type: 'quest.attack', groupId: 'g' }); for (let b; (b = w.bets.find(b => b.userId === u)); ) act(u, { type: 'quest.bet', groupId: 'g', go: b.next.hint > 0 }); for (const x of w.strongs) if (x.status === 'wait') for (const y of up) act(y, { type: 'strong.approve', strongId: x.id }); }
       shop(u);
     }
     for (const x of w.strongs) if (x.status === 'wait') for (const u of up) act(u, { type: 'strong.approve', strongId: x.id });

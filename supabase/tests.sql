@@ -38,10 +38,15 @@ select pg_temp.ok('コインはマイナスにならない', pg_temp.fails('upda
 select pg_temp.ok('APはマイナスにならない', pg_temp.fails('update golehunter.members set ap = -1'));
 insert into golehunter.strongs(id,group_id,quest_id,user_id,day,need) select '30000000-0000-0000-0000-000000000001', group_id, id, '00000000-0000-0000-0000-000000000001', '2026-12-24', 1 from golehunter.quests limit 1;
 insert into golehunter.approvals(strong_id,user_id) values ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002');
-select pg_temp.ok('承認は1人1回、待つ強攻撃は1グループに1つ', pg_temp.fails($$insert into golehunter.approvals(strong_id,user_id) values ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')$$) and pg_temp.fails($$insert into golehunter.strongs(group_id,quest_id,user_id,day,need) select group_id, quest_id, user_id, day, 1 from golehunter.strongs$$));
+select pg_temp.ok('承認は1人1回、待つ承認攻撃は1グループに1つ', pg_temp.fails($$insert into golehunter.approvals(strong_id,user_id) values ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')$$) and pg_temp.fails($$insert into golehunter.strongs(group_id,quest_id,user_id,day,need) select group_id, quest_id, user_id, day, 1 from golehunter.strongs$$));
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
-select pg_temp.ok('強攻撃は仲間に見え、承認は直接書けない', (select count(*) = 1 from golehunter.strongs) and (select count(*) = 1 from golehunter.approvals) and pg_temp.fails('update golehunter.strongs set need = 0') and pg_temp.fails('delete from golehunter.approvals'));
+select pg_temp.ok('承認攻撃は仲間に見え、承認は直接書けない', (select count(*) = 1 from golehunter.strongs) and (select count(*) = 1 from golehunter.approvals) and pg_temp.fails('update golehunter.strongs set need = 0') and pg_temp.fails('delete from golehunter.approvals'));
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
-select pg_temp.ok('別グループの人に強攻撃は見えない', (select count(*) = 0 from golehunter.strongs) and (select count(*) = 0 from golehunter.approvals));
+select pg_temp.ok('別グループの人に承認攻撃は見えない', (select count(*) = 0 from golehunter.strongs) and (select count(*) = 0 from golehunter.approvals));
+reset role;
+insert into golehunter.bets(group_id,user_id,quest_id,day,result,now,next_die,hint) select group_id, '00000000-0000-0000-0000-000000000001', id, '2026-12-24', '{}', 10, 6, 1 from golehunter.quests limit 1;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+select pg_temp.ok('倍プッシュの次の目は、本人にも見えない', (select count(*) = 0 from golehunter.bets) and pg_temp.fails('update golehunter.bets set next_die = 6'));
 reset role;

@@ -37,7 +37,7 @@ function wakesOf(w: World): (Plan & { mate: string })[] {
   });
 }
 
-/** 強攻撃の承認。人が引いた時は数分で、仮の仲間同士なら何時間かかけて応える。まだ記録していなければ押せない */
+/** 承認攻撃への承認。人が引いた時は数分で、仮の仲間同士なら何時間かかけて応える。まだ記録していなければ押せない */
 function approvalsOf(w: World): (Plan & { mate: string })[] {
   return w.strongs.filter(s => s.status === 'wait').flatMap(s => MATES.filter(m => m.id !== s.userId && groupsOf(w, m.id).includes(s.groupId)).map(m => {
     const r = seeded(`ok:${s.id}:${m.id}`), slow = MATES.some(x => x.id === s.userId);
@@ -64,8 +64,10 @@ function planOf(m: Mate, day: string): Plan[] {
     return other ? [{ type: 'like.toggle', recordId: other.id }] : [];   // 同じグループでなければ断られる
   });
   const strike = strikeAll(m);
-  add(lunch + 600_000, strike);
-  add(night + 600_000, strike);
+  // 倍プッシュは、色が付いていれば勝負する。3回分まで
+  const bet: Plan['make'] = w => w.bets.filter(b => b.userId === m.id).map(b => ({ type: 'quest.bet', groupId: b.groupId, go: b.next.hint > 0 }));
+  add(lunch + 600_000, strike); add(lunch + 610_000, bet); add(lunch + 620_000, bet); add(lunch + 630_000, bet);
+  add(night + 600_000, strike); add(night + 610_000, bet); add(night + 620_000, bet); add(night + 630_000, bet);
   add(night + 800_000, w => w.strongs.filter(s => s.status === 'wait' && s.userId === 'me').map(s => ({ type: 'strong.approve', strongId: s.id })));   // 記録した後に気づく
   if (r() < 0.6) add(night + 900_000, w => {   // 誰かの発言にリアクション
     const said = w.messages.filter(x => x.userId !== m.id && dayKey(x.at) === day && groupsOf(w, m.id).includes(x.groupId)).at(-1);

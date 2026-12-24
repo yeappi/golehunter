@@ -1,5 +1,6 @@
 import { CONFIG, ENEMIES, PLACES, type EnemyAction, type EnemyDef, type PlaceId } from '../config.js';
 import { addDays, diffDays } from './day.js';
+import type { Extra, Kind, Throw } from './dice.js';
 import { between, pickWeighted, type Rng } from './rng.js';
 
 export interface Quest {
@@ -13,9 +14,19 @@ export interface Quest {
   dayCuts: number;
   sleepDay?: string;              // 眠り薬が効いている日。その日の締めでは動かない
   whet?: string[];                // 次の攻撃が会心になる人
+  gifts?: { to: string; from: string }[];   // 置き土産。次の攻撃が必ず強以上になる人
   place?: PlaceId;                // 戦場
 }
-export interface AttackResult { tier: number; hits: number[]; total: number; guarded: boolean; auto?: boolean; strong?: boolean }   // tier: 0弱 1中 2強 3会心 4強攻撃
+/** 攻撃1回の結果。tier は絵の強さ（0弱 1中 2強 3会心 4特大）。dice などサイコロの分は、前の版の記録にはない */
+export interface AttackResult {
+  tier: number; hits: number[]; total: number; guarded: boolean; auto?: boolean; strong?: boolean;   // strong: 承認攻撃
+  dice?: number[]; level?: number; kind?: Kind; extra?: Extra; from?: string;                         // from: 連チャンやリレーで続いた時の、最初の攻撃
+  gifted?: boolean;                // 置き土産で強くなった
+  end?: number[] | string;         // 連チャンが終わった出目、またはリレーを止めた人
+  gift?: string;                   // 置き土産の相手
+  heal?: { to: 'me' | 'one' | 'all'; n: number; user?: string; later?: boolean; got?: string[] };   // later: 寝ているので枕元に置いた。got: 全員の時、もらった仲間
+  bet?: number;                    // 倍プッシュで勝った回数。負けたら -1
+}
 export interface EnemyTurn { day: string; action: EnemyAction | null; amount: number; drugged?: boolean }   // drugged: 眠り薬で動かなかった
 
 export const enemyOf = (q: Pick<Quest, 'enemyId'>): EnemyDef => ENEMIES.find(e => e.id === q.enemyId)!;
@@ -36,14 +47,12 @@ export const actChance = (missed: number) => CONFIG.enemyActChance.find(r => mis
 export const pickPlace = (rng: Rng, last?: PlaceId): PlaceId => pickWeighted(rng, PLACES.filter(p => p !== last), () => 1);
 /** ゲージの本数。体力の多い敵ほど多い。人数では変わらない */
 export const gaugeParts = (enemy: EnemyDef) => Math.min(5, Math.max(2, Math.round(enemy.hp / CONFIG.gaugePer)));
-/** 何段目まで進むか。結果が決まった後の見せ方で、段が進むほど強い攻撃の割合が高い */
-export const stepsOf = (tier: number, rng: Rng): number => 1 + pickWeighted(rng, [0, 1, 2, 3], i => CONFIG.steps[Math.min(tier, 3)]![i]!);
 /** 承認が要る人数。引いた人は数えない */
 export const approvalsFor = (members: number) => Math.ceil((members - 1) * CONFIG.strong.need);
-/** 承認がそろった強攻撃 */
-export function strongAttack(q: Quest, today: string, rng: Rng): { quest: Quest; result: AttackResult } {
-  const guarded = isGuarded(q, today), total = Math.round(between(rng, CONFIG.strong.min, CONFIG.strong.max) * (guarded ? CONFIG.guard.damageRate : 1)), hp = Math.max(0, q.hp - total);
-  return { quest: { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null }, result: { tier: 4, hits: [total], total, guarded, strong: true } };
+/** 承認がそろった攻撃 */
+export function strongAttack(q: Quest, today: string, rng: Rng): AttackResult {
+  const guarded = isGuarded(q, today), total = Math.round(between(rng, CONFIG.strong.min, CONFIG.strong.max) * (guarded ? CONFIG.guard.damageRate : 1));
+  return { tier: 4, hits: [total], total, guarded, strong: true };
 }
 
 /** 敵を入れ替える。減らしたHPの割合と残り日数はそのまま */
@@ -52,21 +61,16 @@ export function swapEnemy(q: Quest, rng: Rng): Quest {
   return { ...q, enemyId: enemy.id, maxHp, hp: Math.max(1, Math.round(maxHp * q.hp / q.maxHp)), guardUntil: 0 };
 }
 
-export function attack(q: Quest, today: string, rng: Rng, mode: 'normal' | 'critical' | 'auto' = 'normal'): { quest: Quest; result: AttackResult } {
+/** 振った結果を、敵の防御を入れたダメージにする。突きは防御を無視する */
+export function resultOf(q: Quest, today: string, t: Throw, mul = 1): AttackResult {
+  const guarded = isGuarded(q, today) && t.kind !== 'thrust', rate = mul * (guarded ? CONFIG.guard.damageRate : 1), hits = t.hits.map(h => Math.max(1, Math.round(h * rate)));
+  return { tier: Math.max(0, t.level - 1), hits, total: hits.reduce((a, b) => a + b, 0), guarded, dice: t.dice, level: t.level, kind: t.kind };
+}
+/** ダメージを敵に入れる */
+export function damaged(q: Quest, total: number, today: string): Quest {
   if (q.status !== 'active') throw new Error('quest is not active');
-  const tiers = CONFIG.damageTiers;
-  const tier = mode === 'critical' ? tiers.length - 1 : tiers.indexOf(pickWeighted(rng, mode === 'auto' ? tiers.slice(0, -1) : tiers, t => t.weight));
-  const guarded = isGuarded(q, today);
-  const raw = between(rng, tiers[tier]!.min, tiers[tier]!.max);
-  const total = Math.max(1, Math.round(raw * (guarded ? CONFIG.guard.damageRate : 1) * (mode === 'auto' ? CONFIG.auto.power : 1)));
-  // 回数は威力と固定対応にしない
-  const count = Math.min(total, between(rng, 1, tier === 0 ? 3 : 5));
-  const hits = Array.from({ length: count }, (_, i) => Math.floor(total / count) + (i < total % count ? 1 : 0));
   const hp = Math.max(0, q.hp - total);
-  return {
-    quest: { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null },
-    result: { tier, hits, total, guarded, ...(mode === 'auto' ? { auto: true } : {}) },
-  };
+  return { ...q, hp, status: hp === 0 ? 'won' : 'active', endedDay: hp === 0 ? today : null };
 }
 
 /** 終わった日を順番に締める。同じ日は二度締めない */

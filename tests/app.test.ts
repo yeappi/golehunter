@@ -9,7 +9,12 @@ import { DAY_MS, addDays } from '../src/domain/day';
 const NOW = Date.parse('2026-12-24T12:00:00+09:00');
 const low = () => 0, high = () => 0.999999;
 let w: World, n = 0;
-const run = (who: string, cmd: any, at = NOW, id = `c${n++}`): Result => apply(w, who, { ...cmd, id } as Command, at, low);
+/** 決めた順に出て、尽きたら rest を出し続ける乱数 */
+const script = (list: number[], rest = 0.999) => { let i = 0; return () => list[i++] ?? rest; };
+const dice = (...d: number[]) => d.map(x => (x - 0.5) / 6);
+/** 目なしの弱い攻撃。特殊攻撃は付かず、承認攻撃だけ出る */
+const plain = () => script([...dice(1, 3, 6), 0.5, 0, 0, 0.999, 0]);
+const run = (who: string, cmd: any, at = NOW, id = `c${n++}`, rng = cmd.type === 'quest.attack' ? plain() : low): Result => apply(w, who, { ...cmd, id } as Command, at, rng);
 const meal = (text = '牛丼') => ({ type: 'record.add', input: { kind: 'meal', text } });
 const ap = (g: string, u: string) => w.members.find(m => m.groupId === g && m.userId === u)!.ap;
 
@@ -207,15 +212,15 @@ describe('直す・余ったAP', () => {
     run('a', meal()); w.quests[0]!.whet = ['a']; const hp = questOf(w, 'g1')!.hp;
     advance(w, Date.parse('2026-12-25T03:49:00+09:00'), high); expect(ap('g1', 'a')).toBe(10);
     advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high); expect(ap('g1', 'a')).toBe(0);
-    const hits = w.attacks.filter(a => a.groupId === 'g1'); expect(hits.length).toBe(10); expect(hits.every(a => a.auto && a.tier < 3 && a.total === 14 && a.day === '2026-12-24')).toBe(true);
-    expect([questOf(w, 'g1')!.hp, questOf(w, 'g1')!.whet]).toEqual([hp - 140, ['a']]);
+    const hits = w.attacks.filter(a => a.groupId === 'g1'); expect(hits.length).toBe(10); expect(hits.every(a => a.auto && a.level === 3 && !a.extra && a.day === '2026-12-24')).toBe(true);
+    expect([questOf(w, 'g1')!.hp, questOf(w, 'g1')!.whet]).toEqual([hp - hits.reduce((x, a) => x + a.total, 0), ['a']]); expect(hits[0]!.total).toBeLessThanOrEqual(11);
     advance(w, Date.parse('2026-12-25T03:55:00+09:00'), high); expect(w.attacks.filter(a => a.groupId === 'g1').length).toBe(10);
   });
   test('自動攻撃で倒しても勝ち。残ったAPは次の敵へ持ち越す', () => {
     run('a', meal()); w.quests[0]!.hp = 1; advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high);
     expect(w.reports.at(-1)).toMatchObject({ kind: 'won', groupId: 'g1' }); expect(ap('g1', 'a')).toBe(9);
   });
-  describe('強攻撃と承認', () => {
+  describe('承認攻撃', () => {
     // 4人のチームで a が引いた状態（あと2人の承認が要る）
     const draw = () => {
       for (const id of ['c', 'd']) { if (id === 'd') w.users.push({ id, name: id, color: '#fff' }); w.members.push({ groupId: 'g1', userId: id, ap: 0, joinedAt: 0 }); }
@@ -241,6 +246,54 @@ describe('直す・余ったAP', () => {
       advance(w, Date.parse('2026-12-25T03:51:00+09:00'), high); expect(w.strongs[0]).toMatchObject({ status: 'missed', waited: ['c', 'd'] }); expect(() => ok('c')).toThrow();
     });
     test('先に敵を倒したら消える。不発あつかいにはしない', () => { draw(); w.quests.find(q => q.groupId === 'g1')!.hp = 1; run('a', { type: 'quest.attack', groupId: 'g1' }); expect(w.strongs[0]!.status).toBe('gone'); });
+  });
+  describe('サイコロの特殊攻撃', () => {
+    // シゴロの斬り（10）に、狙った特殊攻撃を付ける。pick は内訳の中の位置
+    const hit = (pick: number, rest: number[], who = 'a', fall = 0.999) => run(who, { type: 'quest.attack', groupId: 'g1' }, NOW, `h${n++}`, script([...dice(4, 5, 6), 0.1, 0, 0.5, 0, pick, ...rest], fall)) as Extract<Result, { type: 'attack' }>;
+    const bet = (go: boolean, next: number[] = [], who = 'a') => run(who, { type: 'quest.bet', groupId: 'g1', go }, NOW, `b${n++}`, script(next)) as Extract<Result, { type: 'bet' }>;
+    const me = (u = 'a') => w.members.find(m => m.groupId === 'g1' && m.userId === u)!;
+    beforeEach(() => { Object.assign(w.quests[0]!, { hp: 900, maxHp: 900 }); run('a', meal()); });
+
+    test('連チャンは力を使わず、役が切れるまで続く。サブクエストには1回と数える', () => {
+      const r = hit(0.1, [...dice(1, 1, 3), 0.3, 0, 0.5, ...dice(4, 5, 6), 0.1, 0, 0.5, ...dice(1, 3, 6), 0.5, 0, 0]);
+      expect(r.attack).toMatchObject({ extra: 'rush', total: 10, end: [1, 3, 6] }); expect(r.more.length).toBe(2); expect(r.more[1]!.total).toBe(30);   // 2連目: 1.5倍 × 強い役で2倍
+      expect(ap('g1', 'a')).toBe(9); expect(questOf(w, 'g1')!.hp).toBe(900 - r.attack.total - r.more.reduce((x, a) => x + a.total, 0));
+      expect(viewFor(w, 'b', NOW).groups[0]!.raids[0]).toMatchObject({ count: 1, feats: ['2連チャン'] });
+    });
+    test('倍プッシュは、止めるまで当たらない。次の目は画面に渡さない', () => {
+      hit(0.4, [0.9, 0]); expect(questOf(w, 'g1')!.hp).toBe(900); expect(viewFor(w, 'a', NOW).groups[0]!.quest!.bet).toEqual({ now: 10, won: 0, hint: 0 });
+      expect(viewFor(w, 'b', NOW).groups[0]!.quest!.bet).toBeNull(); expect(() => bet(true, [], 'b')).toThrow();
+      expect(bet(true, [0.9, 0])).toMatchObject({ now: 20, attack: null }); expect(bet(false).attack).toMatchObject({ total: 20, bet: 1 }); expect(questOf(w, 'g1')!.hp).toBe(880); expect(() => bet(true)).toThrow();
+    });
+    test('負けると全部消え、次は必ず当たる。3連勝で8倍になって終わる', () => {
+      hit(0.4, [0.1, 0]); expect(bet(true)).toMatchObject({ now: 0, attack: { total: 0, bet: -1 } }); expect([questOf(w, 'g1')!.hp, me().spirit]).toEqual([900, true]);
+      hit(0.4, [0.9, 0]); bet(true, [0.9, 0]); bet(true, [0.9, 0]); expect(bet(true).attack).toMatchObject({ total: 80, bet: 3, level: 5 }); expect(w.bets).toEqual([]);
+    });
+    test('倍プッシュの途中で閉じたら、今の威力で当たる。先に倒されたら力を返す', () => {
+      hit(0.4, [0.9, 0]); advance(w, NOW + 100_000, high); expect(questOf(w, 'g1')!.hp).toBe(900); advance(w, NOW + 200_000, high); expect(questOf(w, 'g1')!.hp).toBe(890);
+      hit(0.4, [0.9, 0]); const left = ap('g1', 'a'); run('b', meal()); questOf(w, 'g1')!.hp = 1; run('b', { type: 'quest.attack', groupId: 'g1' }); expect([w.bets.length, ap('g1', 'a')]).toEqual([0, left + 1]);
+    });
+    test('リレーは起きている人だけが続き、寝ている人で途切れる', () => {
+      run('b', meal()); w.members.push({ groupId: 'g1', userId: 'c', ap: 0, joinedAt: 0 });
+      const r = hit(0.8, [0.1, 0.9, 0.9]); expect(r.attack).toMatchObject({ extra: 'relay', end: 'c' }); expect(r.more).toMatchObject([{ userId: 'b', total: 24, from: r.attack.id }]); expect(ap('g1', 'b')).toBe(10);
+    });
+    test('置き土産をもらった人の次の攻撃は、必ず強以上。1回で消える', () => {
+      run('b', meal()); expect(hit(0.97, [0]).attack.gift).toBe('b'); expect(viewFor(w, 'b', NOW).notices.some(x => x.kind === 'gift')).toBe(true);
+      run('b', { type: 'quest.attack', groupId: 'g1' }); expect(w.attacks.at(-1)).toMatchObject({ userId: 'b', gifted: true, level: 3 }); expect(questOf(w, 'g1')!.gifts).toEqual([]);
+    });
+    test('力の回復は、自分・仲間・全員。寝ている人には枕元に置き、その日の記録で渡す', () => {
+      expect(hit(0.6, [0, 0.9]).attack.heal).toEqual({ to: 'me', n: 3 }); expect(ap('g1', 'a')).toBe(12);
+      expect(hit(0.6, [0.5, 0, 0.5]).attack.heal).toEqual({ to: 'one', n: 2, user: 'b', later: true }); expect(ap('g1', 'b')).toBe(0); expect(viewFor(w, 'b', NOW).notices.find(x => x.kind === 'heal')).toMatchObject({ n: 2, later: true });
+      expect(run('b', meal())).toMatchObject({ gained: 10, pillow: 2 }); expect(ap('g1', 'b')).toBe(12);
+      const a = ap('g1', 'a'); hit(0.5, [0.9]); expect([ap('g1', 'a'), ap('g1', 'b')]).toEqual([a, 13]);
+    });
+    test('枕元の力は、日付が変わると消える', () => { hit(0.6, [0.5, 0, 0.5]); advance(w, NOW + DAY_MS, high); expect(run('b', meal(), NOW + DAY_MS)).toEqual({ type: 'ap', gained: 10, drawn: true }); });
+    test('1人のチームでは、仲間が要る物は出ない', () => { w.members = w.members.filter(m => m.userId !== 'b'); const r = hit(0.97, [0]); expect(r.attack.extra).toBe('heal'); expect(r.attack.heal!.to).toBe('me'); });
+    test('ミスの次は必ず当たる。突きは防御を無視する', () => {
+      const go = (list: number[]) => { run('a', { type: 'quest.attack', groupId: 'g1' }, NOW, `m${n++}`, script(list)); return w.attacks.at(-1)!; };
+      expect(go([...dice(1, 3, 6), 0])).toMatchObject({ kind: 'miss', total: 0 }); expect(go([...dice(1, 3, 6), 0]).level).toBe(1);
+      w.quests[0]!.guardUntil = 9; expect(go([...dice(2, 2, 2), 0.1, 0, 0])).toMatchObject({ kind: 'heavy', total: 12, guarded: true }); expect(go([...dice(2, 2, 2), 0.1, 0.9, 0])).toMatchObject({ kind: 'thrust', total: 15, guarded: false });
+    });
   });
   test('自動攻撃では、攻撃のサブクエストは進まない', () => {
     w.subs['a:g1:2026-12-24'] = { ids: ['attack', 'useup'], got: {} }; run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' });
@@ -315,7 +368,7 @@ describe('ガチャとアイテム', () => {
     expect(use('a2').ok).toBe(true); expect(q().days).toBe(days + 1);
     use('a3'); expect(() => use('a4')).toThrow(); expect(w.wallets.a!.items.map(i => i.id)).toEqual(['a4', 'a5']);
     use('a5'); run('a', meal()); run('a', { type: 'quest.attack', groupId: 'g1' }); run('a', { type: 'quest.attack', groupId: 'g1' });
-    expect(w.attacks.map(a => a.tier)).toEqual([3, 0]);
+    expect(w.attacks.map(a => a.level)).toEqual([4, 1]);
     advance(w, NOW + DAY_MS, low); expect(w.reports[0]!.turn).toMatchObject({ action: null, drugged: true });
     advance(w, NOW + 2 * DAY_MS, low); expect(w.reports.filter(r => r.groupId === 'g1').at(-1)!.turn!.action).not.toBeNull();
   });

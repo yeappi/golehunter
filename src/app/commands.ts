@@ -16,6 +16,7 @@ export type Command = { id: string } & (
   | { type: 'like.toggle'; recordId: string }
   | { type: 'member.poke'; groupId: string; to: string; line: number }
   | { type: 'quest.attack'; groupId: string }
+  | { type: 'quest.bet'; groupId: string; go: boolean }   // 倍プッシュ。go が false なら今の威力で止める
   | { type: 'strong.approve'; strongId: string }
   | { type: 'quest.next'; groupId: string }
   | { type: 'gacha.draw' }
@@ -26,12 +27,13 @@ export type Command = { id: string } & (
 );
 export type Result =
   | { type: 'done' }
-  | { type: 'ap'; gained: number; drawn?: boolean }   // drawn: この操作でカードを引いた
+  | { type: 'ap'; gained: number; drawn?: boolean; pillow?: number }   // drawn: この操作でカードを引いた。pillow: 枕元に置かれていた力
   | { type: 'group'; groupId: string }
   | { type: 'prize'; kind: ItemKind; item: Item } | { type: 'prize'; kind: 'seal'; enemyId: string }
   | { type: 'use'; ok: boolean }
   | { type: 'approve'; attack: Attack | null; hpBefore: number }   // attack: そろって発動した時の結果
-  | { type: 'attack'; attack: Attack; hpBefore: number };
+  | { type: 'attack'; attack: Attack; more: Attack[]; hpBefore: number }   // more: 連チャンとリレーで続いた分。倍プッシュの時は、まだ当てていない
+  | { type: 'bet'; die: number; now: number; attack: Attack | null; hpBefore: number };   // die: 勝負した時の目。attack: 終わって当てた（外した）結果
 
 /** 利用者に見せてよい理由で断る */
 export class Rejected extends Error {}

@@ -51,6 +51,8 @@ export const sfx = {
   hush: () => tone(60, 30, 0.4, 0.25, 'sine'),
   found: () => { [0, 5, 12].forEach((k, i) => tone(note(k), note(k), 0.3, 0.24, 'square', i * 0.1)); noise(800, 6000, 0.4, 0.2); },
   approve: () => { [0, 7, 12].forEach((k, i) => tone(note(k + 5), note(k + 5), 0.2, 0.24, 'triangle', i * 0.06)); tone(100, 50, 0.2, 0.6, 'sine'); },
+  clack: (v: number) => { noise(2600 + Math.random() * 1500, 900, 0.03 + v * 0.02, 0.05 + v * 0.13); tone(620 + Math.random() * 260, 260, 0.035 + v * 0.02, 0.04 + v * 0.13, 'triangle'); },
+  reach: () => { [0, 1, 2, 3, 4, 5].forEach(i => tone(note(i * 2 - 5), note(i * 2 - 4), 0.13, 0.13 + i * 0.02, 'square', i * 0.09)); noise(300, 5000, 0.6, 0.16); },
   dud: () => { tone(230, 60, 0.32, 0.4, 'sawtooth'); noise(1400, 150, 0.4, 0.25); },
   tick: (i: number) => { const n = note(12 + SCALE[Math.min(i, SCALE.length - 1)]!); tone(n, n, 0.12, 0.26); noise(8000, 4000, 0.03, 0.1); },
 };

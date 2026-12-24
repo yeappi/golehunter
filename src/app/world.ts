@@ -3,7 +3,8 @@ import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
 import { cardOf, missedShare, rollAp, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { itemDays, isGraded, lastDay, mergeable, rollPrize, succeeds, type Item, type Wallet } from '../domain/items.js';
-import { approvalsFor, attack, daysLeft, isGuarded, newQuest, pickPlace, settle, strongAttack, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
+import { extraOf, handOf, isRare, nextBet, die, roll, throwDice, type Extra, type Throw } from '../domain/dice.js';
+import { approvalsFor, damaged, daysLeft, isGuarded, newQuest, pickPlace, resultOf, settle, strongAttack, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
 import type { Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
@@ -14,7 +15,11 @@ export { groupsOf, questOf, reaches };
 
 export interface User { id: string; name: string; color: string }
 export interface Group { id: string; name: string; createdDay: string }
-export interface Member { groupId: string; userId: string; ap: number; joinedAt: number }
+export interface Member { groupId: string; userId: string; ap: number; joinedAt: number;
+  spirit?: boolean;                      // 前の攻撃をミスした。次は必ず当たる
+  pillow?: { n: number; day: string } }  // 寝ている間に仲間が置いた力。その日に記録すると受け取れる
+/** 倍プッシュの途中。まだ敵には当てていない */
+export interface Bet { groupId: string; questId: string; userId: string; day: string; at: number; result: AttackResult; now: number; won: number; next: { die: number; hint: number } }
 export interface StoredRecord {
   id: string; userId: string; day: string; at: number;
   input: RecordInput;             // 実体重を含む。本人以外へは view.ts を通して出す
@@ -41,7 +46,7 @@ export interface Report {
 }
 /** 煽り。line は config の POKES の番号 */
 export interface Poke { id: string; groupId: string; from: string; to: string; line: number; at: number; day: string }
-/** 偶然出た強攻撃。ok がそろうと発動する。gone は承認を待つ間に戦いが終わったもの */
+/** 偶然出た承認攻撃。ok がそろうと発動する。gone は承認を待つ間に戦いが終わったもの */
 export interface Strong { id: string; groupId: string; questId: string; userId: string; day: string; at: number; need: number; ok: string[];
   status: 'wait' | 'fired' | 'missed' | 'gone'; endAt: number | null; total: number; waited: string[] }   // waited: 不発の時、承認していなかった人
 /** アイテムを使った記録。会話に流す */
@@ -55,14 +60,14 @@ export interface World {
   quests: Quest[]; attacks: Attack[]; reports: Report[];
   pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
   reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
-  wallets: Record<string, Wallet>; uses: Use[]; strongs: Strong[];
+  wallets: Record<string, Wallet>; uses: Use[]; strongs: Strong[]; bets: Bet[];
   subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
   teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], strongs: [], subs: {}, teamDone: {}, done: [] });
+  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], strongs: [], bets: [], subs: {}, teamDone: {}, done: [] });
 
 const memberOf = (w: World, groupId: string, userId: string) => {
   const m = w.members.find(x => x.groupId === groupId && x.userId === userId);
@@ -105,7 +110,7 @@ function tallyOf(w: World, groupId: string, userId: string): Tally {
 }
 function countAttack(w: World, a: Attack) {
   const t = tallyOf(w, a.groupId, a.userId);
-  t.damage += a.total; t.hits++; t.best = Math.max(t.best, a.total);
+  t.damage += a.total; if (!a.from) t.hits++; t.best = Math.max(t.best, a.total);
 }
 function countResult(w: World, r: Report) {
   for (const id of r.asleep) tallyOf(w, r.groupId, id).slept++;
@@ -121,7 +126,7 @@ function countResult(w: World, r: Report) {
 }
 /** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
 export function upgrade(w: World): World {
-  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.strongs ??= []; w.subs ??= {}; w.teamDone ??= {};
+  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.strongs ??= []; w.bets ??= []; w.subs ??= {}; w.teamDone ??= {};
   for (const r of w.reports) { r.asleep ??= []; r.culprit ??= []; }
   if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
   for (const t of w.tallies) { t.guilty ??= 0; t.slept ??= 0; }
@@ -139,37 +144,113 @@ function report(w: World, q: Quest, kind: Report['kind'], day: string, at: numbe
   w.reports.push(r); countResult(w, r);
 }
 
-/** 承認がそろわなかった強攻撃を消す */
+/** 承認がそろわなかった攻撃を消す */
 function missStrongs(w: World, at: number) {
   for (const s of w.strongs) if (s.status === 'wait') {
     s.status = questOf(w, s.groupId)?.id === s.questId && questOf(w, s.groupId)!.status === 'active' ? 'missed' : 'gone'; s.endAt = at;
     s.waited = w.members.filter(m => m.groupId === s.groupId && m.userId !== s.userId && m.joinedAt <= at && !s.ok.includes(m.userId)).map(m => m.userId);
   }
 }
-/** 余ったAPで自動攻撃する。自分で殴るより弱く、研ぎ石は使わない */
+/** 今日記録した人の数 */
+const awakeIn = (w: World, groupId: string, day: string) => w.members.filter(m => m.groupId === groupId && isAwake(w.grants, m.userId, day)).length;
+/** 余ったAPで自動攻撃する。自分で殴るより弱く、特殊攻撃も出ない。研ぎ石と置き土産は使わない */
 function autoStrike(w: World, at: number, rng: Rng) {
   const day = dayKey(at);
   for (const m of w.members) while (m.ap >= CONFIG.attackCost) {
     const q = questOf(w, m.groupId);
     if (q?.status !== 'active') break;             // 倒した後の分は、次の敵へ持ち越す
-    strike(w, q, m, day, at, attack(q, day, rng, 'auto'));
+    m.ap -= CONFIG.attackCost;
+    land(w, q.groupId, m.userId, day, at, { ...resultOf(q, day, throwDice(rng, { floor: 1, cap: 3, awake: 1, maxHp: q.maxHp }), CONFIG.auto.power), auto: true });
   }
 }
-/** 攻撃の結果を書き込む */
-function strike(w: World, q: Quest, m: Member, day: string, at: number, { quest, result }: ReturnType<typeof attack>): Attack {
-  if (!result.strong) m.ap -= CONFIG.attackCost;
+/** 攻撃の結果を敵に当てて書き込む */
+function land(w: World, groupId: string, userId: string, day: string, at: number, result: AttackResult): Attack {
+  const q = questOf(w, groupId)!, quest = damaged(q, result.total, day);
   w.quests[w.quests.indexOf(q)] = quest;
-  const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId: q.groupId, userId: m.userId, day, at };
+  const a: Attack = { ...result, id: newId(w, 'a'), questId: q.id, groupId, userId, day, at };
   w.attacks.push(a); countAttack(w, a);
-  if (quest.status === 'won') { report(w, quest, 'won', day, at, null); for (const s of w.strongs) if (s.questId === q.id && s.status === 'wait') { s.status = 'gone'; s.endAt = at; } }
+  if (quest.status === 'won') {
+    report(w, quest, 'won', day, at, null);
+    for (const s of w.strongs) if (s.questId === q.id && s.status === 'wait') { s.status = 'gone'; s.endAt = at; }
+    dropBets(w, q.id);
+  }
   return a;
+}
+
+// ---- サイコロの攻撃 ----
+/** 当てる前に戦いが終わった倍プッシュは、使った力を返す */
+function dropBets(w: World, questId: string) {
+  for (const b of w.bets) if (b.questId === questId) memberOf(w, b.groupId, b.userId).ap += CONFIG.attackCost;
+  w.bets = w.bets.filter(b => b.questId !== questId);
+}
+/** 倍プッシュを終えて当てる。now が0なら全部外れ */
+function closeBet(w: World, b: Bet, day: string, at: number): Attack {
+  w.bets = w.bets.filter(x => x !== b);
+  if (!b.now) memberOf(w, b.groupId, b.userId).spirit = true;
+  return land(w, b.groupId, b.userId, day, at, b.won < 0 ? { ...b.result, tier: 0, level: 0, kind: 'miss', hits: [], total: 0, bet: -1 }
+    : b.won ? { ...b.result, tier: b.now >= 80 ? 4 : b.now >= 36 ? 3 : 2, level: b.now >= 80 ? 5 : b.now >= 36 ? 4 : 3, kind: b.now >= 36 ? 'crit' : 'heavy', hits: [b.now], total: b.now, bet: b.won } : { ...b.result, bet: 0 });
+}
+/** 決めないまま閉じた倍プッシュは、今の威力で当てる */
+function closeOldBets(w: World, now: number) { for (const b of [...w.bets]) if (w.bets.includes(b) && now - b.at >= CONFIG.dice.bet.waitMs) closeBet(w, b, dayKey(b.at), b.at + CONFIG.dice.bet.waitMs); }
+
+function strike(w: World, actor: string, q0: Quest, now: number, rng: Rng): Result {
+  const day = dayKey(now), groupId = q0.groupId, m = memberOf(w, groupId, actor), D = CONFIG.dice;
+  const others = w.members.filter(x => x.groupId === groupId && x.userId !== actor && x.joinedAt <= now), up = others.filter(x => isAwake(w.grants, x.userId, day));
+  const gifted = !!q0.gifts?.some(g => g.to === actor), whet = !!q0.whet?.includes(actor), awake = awakeIn(w, groupId, day);
+  const t = throwDice(rng, { floor: whet ? D.whetLevel : gifted ? D.giftLevel : m.spirit ? 1 : 0, awake, maxHp: q0.maxHp });
+  const free = up.filter(x => !q0.gifts?.some(g => g.to === x.userId && x.userId !== actor));   // 置き土産をまだ持っていない人
+  const can: Extra[] = ['rush', 'double', 'heal', ...(up.length ? ['relay' as const] : []), ...(free.length ? ['gift' as const] : [])];
+  const extra = extraOf(rng, t, can);
+  m.ap -= CONFIG.attackCost; m.spirit = !t.level;
+  w.quests[w.quests.indexOf(q0)] = { ...q0, ...(q0.whet ? { whet: q0.whet.filter(u => u !== actor) } : {}), ...(q0.gifts ? { gifts: q0.gifts.filter(g => g.to !== actor) } : {}) };
+  const first: AttackResult = { ...resultOf(q0, day, t), ...(extra ? { extra } : {}), ...(gifted ? { gifted } : {}) };
+  // 承認攻撃は、出目とも威力とも関係なく偶然出る。1つ待っている間は出ない
+  const approval = () => {
+    if (questOf(w, groupId)!.status === 'active' && others.length && !w.strongs.some(x => x.groupId === groupId && x.status === 'wait') && rng() < CONFIG.strong.chance)
+      w.strongs.push({ id: newId(w, 's'), groupId, questId: q0.id, userId: actor, day, at: now, need: approvalsFor(others.length + 1), ok: [], status: 'wait', endAt: null, total: 0, waited: [] });
+  };
+  if (extra === 'double') {
+    w.bets.push({ groupId, questId: q0.id, userId: actor, day, at: now, result: first, now: first.total, won: 0, next: nextBet(rng) });
+    approval();
+    return { type: 'attack', attack: { ...first, id: '', questId: q0.id, groupId, userId: actor, day, at: now }, more: [], hpBefore: q0.hp };
+  }
+  const attack = land(w, groupId, actor, day, now, first), more: Attack[] = [], fighting = () => questOf(w, groupId)!.status === 'active';
+  if (extra === 'rush') for (let n = 1, up2 = 1; fighting(); n++) {
+    const next = throwDice(rng, { floor: 1, awake, maxHp: q0.maxHp }), { hand } = handOf(next.dice);
+    if (hand === 'none' || hand === 'hifumi') { attack.end = next.dice; break; }
+    if (isRare(hand)) up2 *= 2;
+    more.push(land(w, groupId, actor, day, now, { ...resultOf(questOf(w, groupId)!, day, next, (1 + D.rushUp * n) * up2), from: attack.id }));
+  }
+  if (extra === 'relay') for (const x of shuffled(others, rng)) {      // 寝ている人の番で途切れる
+    if (!fighting()) break;
+    if (!up.includes(x)) { attack.end = x.userId; break; }
+    const d = die(rng);
+    more.push(land(w, groupId, x.userId, day, now, { ...resultOf(questOf(w, groupId)!, day, { dice: [d], level: d > 3 ? 3 : 2, kind: 'slash', hits: [d * D.relay] }), from: attack.id }));
+  }
+  if (extra === 'gift' && fighting()) {
+    const to = free[roll(rng, free.map(() => 1))]!.userId, q = questOf(w, groupId)!;
+    attack.gift = to; w.quests[w.quests.indexOf(q)] = { ...q, gifts: [...(q.gifts ?? []), { to, from: actor }] };
+  }
+  if (extra === 'heal') attack.heal = heal(w, m, others, up, day, rng);
+  approval();
+  return { type: 'attack', attack, more, hpBefore: q0.hp };
+}
+const shuffled = <T>(list: readonly T[], rng: Rng) => list.map(x => ({ x, r: rng() })).sort((a, b) => a.r - b.r).map(o => o.x);
+/** 力の回復。寝ている人に当たったら、その日のうちだけ枕元に置く */
+function heal(w: World, m: Member, others: Member[], up: Member[], day: string, rng: Rng): NonNullable<AttackResult['heal']> {
+  const H = CONFIG.dice.heal, to = others.length ? (['me', 'one', 'all'] as const)[roll(rng, [H.to.me, H.to.one, H.to.all])]! : 'me';
+  if (to === 'me') { const n = 1 + roll(rng, H.me); m.ap += n; return { to, n }; }
+  if (to === 'all') { for (const x of [m, ...up]) x.ap++; return { to, n: 1, got: up.map(x => x.userId) }; }
+  const x = others[roll(rng, others.map(() => 1))]!, n = 1 + roll(rng, H.one), later = !up.includes(x);
+  if (later) x.pillow = { n: n + (x.pillow?.day === day ? x.pillow.n : 0), day }; else x.ap += n;
+  return { to, n, user: x.userId, ...(later ? { later } : {}) };
 }
 
 /** 日付の切り替わりを処理する。between はその間に起きた他の人の操作（ローカル版では仮の仲間） */
 export function advance(w: World, now: number, rng: Rng, between: (w: World, from: number, to: number) => void = () => {}): void {
   for (;;) {
     const today = addDays(dayKey(w.advancedAt), 1), at = dayStart(today), auto = at - CONFIG.auto.minutesBefore * 60_000;
-    if (w.advancedAt < auto && now >= auto) { between(w, w.advancedAt, auto); w.advancedAt = auto; missStrongs(w, auto); autoStrike(w, auto, rng); }
+    if (w.advancedAt < auto && now >= auto) { between(w, w.advancedAt, auto); w.advancedAt = auto; for (const b of [...w.bets]) if (w.bets.includes(b)) closeBet(w, b, dayKey(b.at), auto); missStrongs(w, auto); autoStrike(w, auto, rng); }
     if (now < at) break;
     between(w, w.advancedAt, at);
     for (const g of w.groups) {
@@ -181,6 +262,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
       w.quests[w.quests.indexOf(q)] = quest;
       for (const t of turns) report(w, quest, 'day', t.day, at, t);
       if (quest.status === 'lost') {
+        dropBets(w, quest.id);
         report(w, quest, 'lost', addDays(today, -1), at, null);
         for (const m of w.members) if (m.groupId === g.id) m.ap = 0;  // 失敗すると溜めたAPは消える
       }
@@ -189,6 +271,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
     trim(w, today);
   }
   if (now > w.advancedAt) { between(w, w.advancedAt, now); w.advancedAt = now; }
+  closeOldBets(w, now);
   for (const u of w.users) { dealSubs(w, u.id, dayKey(now)); claimSubs(w, u.id, now, dayKey(now), rng); }
 }
 
@@ -197,6 +280,7 @@ function trim(w: World, today: string) {
   for (const k of Object.keys(w.draws)) if (!w.grants.includes(k)) delete w.draws[k];
   const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
   w.attacks = w.attacks.filter(a => keep.has(a.questId));
+  for (const m of w.members) if (m.pillow && m.pillow.day !== today) delete m.pillow;
   const live = (k: string) => diffDays(k.slice(k.lastIndexOf(':') + 1), today) <= 2;
   for (const k of Object.keys(w.subs)) if (!live(k)) delete w.subs[k];
   for (const k of Object.keys(w.teamDone)) if (!live(k)) delete w.teamDone[k];
@@ -267,7 +351,9 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const drawn = !w.grants.includes(grantKey(actor, day, task));
       const gained = grant(w, actor, day, task, () => rollAp(cardOf(actor, day, task).kind, rng));
       w.records.push({ id: newId(w, 'rec'), userId: actor, day, at: now, input: cmd.input, deltaKg, gained, shared: true });
-      return { type: 'ap', gained, drawn };
+      let pillow = 0;                  // 起きたので、枕元の力を受け取る
+      for (const m of w.members) if (m.userId === actor && m.pillow) { if (m.pillow.day === day) { m.ap += m.pillow.n; pillow += m.pillow.n; } delete m.pillow; }
+      return { type: 'ap', gained, drawn, ...(pillow ? { pillow } : {}) };
     }
     case 'record.share': ownRecord(cmd.recordId).shared = cmd.shared; return done;
     case 'record.delete': {            // 付与済みのAPはそのまま。同じ日に書き直しても増えない
@@ -321,27 +407,29 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const m = memberOf(w, cmd.groupId, actor), q = questOf(w, cmd.groupId);
       if (!q || q.status !== 'active') throw new Rejected('この敵との戦いは終わっています');
       if (m.ap < CONFIG.attackCost) throw new Rejected('APが足りません');
-      const hit = attack(q, day, rng, q.whet?.includes(actor) ? 'critical' : 'normal');
-      if (hit.quest.whet) hit.quest.whet = hit.quest.whet.filter(u => u !== actor);
-      const a = strike(w, q, m, day, now, hit);
-      // 強攻撃は攻撃のたびに偶然出る。1つ待っている間は出ない
-      const members = w.members.filter(x => x.groupId === q.groupId && x.joinedAt <= now).length;
-      if (hit.quest.status === 'active' && members > 1 && !w.strongs.some(x => x.groupId === q.groupId && x.status === 'wait') && rng() < CONFIG.strong.chance)
-        w.strongs.push({ id: newId(w, 's'), groupId: q.groupId, questId: q.id, userId: actor, day, at: now, need: approvalsFor(members), ok: [], status: 'wait', endAt: null, total: 0, waited: [] });
-      return { type: 'attack', attack: a, hpBefore: q.hp };
+      const open = w.bets.find(b => b.groupId === q.groupId && b.userId === actor);
+      if (open) { closeBet(w, open, day, now); if (questOf(w, cmd.groupId)!.status !== 'active') throw new Rejected('さっきの一撃で倒していた！'); }
+      return strike(w, actor, questOf(w, cmd.groupId)!, now, rng);
+    }
+    case 'quest.bet': {
+      const b = w.bets.find(x => x.groupId === cmd.groupId && x.userId === actor); if (!b) throw new Rejected('もう終わっています');
+      const hpBefore = questOf(w, b.groupId)!.hp, { die } = b.next;
+      if (!cmd.go) return { type: 'bet', die: 0, now: b.now, attack: closeBet(w, b, day, now), hpBefore };
+      if (die > 3) { b.now *= 2; b.won++; b.at = now; b.next = nextBet(rng); } else { b.now = 0; b.won = -1; }
+      return { type: 'bet', die, now: b.now, attack: !b.now || b.won >= CONFIG.dice.bet.rounds ? closeBet(w, b, day, now) : null, hpBefore };
     }
     case 'strong.approve': {
-      const s = w.strongs.find(x => x.id === cmd.strongId); if (!s) throw new Rejected('強攻撃が見つかりません');
+      const s = w.strongs.find(x => x.id === cmd.strongId); if (!s) throw new Rejected('承認攻撃が見つかりません');
       memberOf(w, s.groupId, actor);
       const q = questOf(w, s.groupId);
-      if (s.status !== 'wait' || q?.id !== s.questId || q.status !== 'active') throw new Rejected('この強攻撃はもう終わっています');
-      if (s.userId === actor) throw new Rejected('自分の強攻撃は承認できません');
+      if (s.status !== 'wait' || q?.id !== s.questId || q.status !== 'active') throw new Rejected('この承認攻撃はもう終わっています');
+      if (s.userId === actor) throw new Rejected('自分の攻撃は承認できません');
       if (!isAwake(w.grants, actor, day)) throw new Rejected('今日の記録をすると承認できます');
       if (s.ok.includes(actor)) throw new Rejected('もう承認しています');
       s.ok.push(actor);
       if (s.ok.length < s.need) return { type: 'approve', attack: null, hpBefore: q.hp };
       s.status = 'fired'; s.endAt = now;
-      const a = strike(w, q, memberOf(w, s.groupId, s.userId), day, now, strongAttack(q, day, rng));
+      const a = land(w, s.groupId, s.userId, day, now, strongAttack(q, day, rng));
       s.total = a.total;
       return { type: 'approve', attack: a, hpBefore: q.hp };
     }

@@ -7,6 +7,7 @@ create table users (id uuid primary key, name text not null check (char_length(n
 create table groups (id uuid primary key default gen_random_uuid(), name text not null check (char_length(name) between 1 and 16), created_at timestamptz not null default now());
 create table members (
   group_id uuid not null references groups on delete cascade, user_id uuid not null references users on delete cascade,
+  spirit boolean not null default false, pillow jsonb,   -- 前がミス（次は必ず当たる）、寝ている間に置かれた力と日付
   ap int not null default 0 check (ap >= 0), joined_at timestamptz not null default now(), primary key (group_id, user_id));
 create index on members (user_id);
 
@@ -35,14 +36,23 @@ create table quests (
   enemy_id text not null, members int not null check (members > 0), start_day date not null, days int not null check (days > 0),
   max_hp int not null, hp int not null check (hp between 0 and max_hp), status text not null default 'active' check (status in ('active', 'won', 'lost')),
   ended_day date, processed_days int not null default 0, guard_until int not null default 0, day_cuts int not null default 0,
-  sleep_day date, whet uuid[] not null default '{}', place text not null default 'alley');   -- 眠り薬が効く日、次の攻撃が会心になる人
+  sleep_day date, whet uuid[] not null default '{}', place text not null default 'alley',
+  gifts jsonb not null default '[]');                -- 置き土産。次の攻撃が必ず強以上になる人と、くれた人   -- 眠り薬が効く日、次の攻撃が会心になる人
 create unique index one_active_quest on quests (group_id) where status = 'active';
 create table attacks (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   user_id uuid references users on delete set null, day date not null, at timestamptz not null default now(),
-  tier int not null, hits int[] not null, total int not null check (total > 0), guarded boolean not null, auto boolean not null default false, strong boolean not null default false);
+  tier int not null, hits int[] not null, total int not null check (total >= 0), guarded boolean not null, auto boolean not null default false, strong boolean not null default false,
+  dice int[], level int check (level between 0 and 5), kind text, extra text check (extra in ('rush', 'double', 'relay', 'gift', 'heal')),
+  from_attack uuid references attacks on delete cascade,   -- 連チャンやリレーで続いた時の、最初の攻撃
+  gifted boolean not null default false, ended jsonb, gift_to uuid, heal jsonb, bet int);
+-- 倍プッシュの途中。次の目が入っているので、画面からは読めない。進める関数が、色だけを本人に返す
+create table bets (
+  group_id uuid not null references groups on delete cascade, user_id uuid not null references users on delete cascade, quest_id uuid not null references quests on delete cascade,
+  day date not null, at timestamptz not null default now(), result jsonb not null, now int not null check (now >= 0), won int not null default 0, next_die int not null check (next_die between 1 and 6), hint int not null,
+  primary key (group_id, user_id));
 create index on attacks (quest_id, day);
--- 強攻撃。偶然出て、仲間の承認がそろうと発動する
+-- 承認攻撃。偶然出て、仲間の承認がそろうと発動する
 create table strongs (
   id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, quest_id uuid not null references quests on delete cascade,
   user_id uuid not null references users on delete cascade, day date not null, at timestamptz not null default now(), need int not null check (need > 0),
@@ -104,7 +114,7 @@ revoke all on function in_group(uuid), shares_group(uuid), reaches_me(uuid, time
 grant execute on function in_group(uuid), shares_group(uuid), reaches_me(uuid, timestamptz), can_see_record(uuid) to authenticated;
 
 do $$ declare t text; begin
-  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','strongs','approvals','reports','reads','notices','notice_reads','goals','pokes','tallies','commands','wallets','items','seals','sub_quests','team_subs','item_uses'] loop
+  foreach t in array array['users','groups','members','records','record_private','grants','messages','reactions','likes','quests','attacks','strongs','approvals','bets','reports','reads','notices','notice_reads','goals','pokes','tallies','commands','wallets','items','seals','sub_quests','team_subs','item_uses'] loop
     execute format('alter table golehunter.%I enable row level security', t);
   end loop;
 end $$;

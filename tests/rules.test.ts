@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { CONFIG, ENEMIES } from '../src/config';
 import { addDays, dayKey, dayStart } from '../src/domain/day';
 import { cardOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
-import { actChance, approvalsFor, gaugeParts, newQuest, pickPlace, settle, stepsOf } from '../src/domain/quest';
+import { actChance, approvalsFor, gaugeParts, newQuest, pickPlace, settle } from '../src/domain/quest';
 import { seeded } from '../src/domain/rng';
+import { SURE, extraOf, handOf, isRare, nextBet, reachOf, showOf, throwDice, type Extra } from '../src/domain/dice';
 import { rollPrize } from '../src/domain/items';
 import { problemOf, publicText } from '../src/domain/records';
 
@@ -85,11 +86,38 @@ test('仲間向けの文章に実体重は出ない', () => {
   expect(publicText({ kind: 'weight', kg: 71.3 }, null)).not.toContain('71');
 });
 
-test('ステップは段が多いほど強い攻撃の割合が高く、4段目は会心だけ', () => {
-  const rng = seeded('step'), odds = [3000, 4500, 2000, 500], n = [0, 0, 0, 0, 0], good = [0, 0, 0, 0, 0];
-  odds.forEach((count, tier) => { for (let i = 0; i < count; i++) { const s = stepsOf(tier, rng); n[s]!++; if (tier >= 2) good[s]!++; } });
-  const rate = [1, 2, 3, 4].map(s => good[s]! / n[s]!); expect(rate).toEqual([...rate].sort((a, b) => a - b));
-  for (let i = 0; i < 500; i++) for (const t of [0, 1, 2]) expect(stepsOf(t, rng)).toBeLessThan(4);
+describe('サイコロの攻撃', () => {
+  const o = { awake: 3, maxHp: 3000 }, all: Extra[] = ['rush', 'double', 'relay', 'gift', 'heal'];
+  test('役の見分け方とリーチ', () => {
+    const name = (...d: number[]) => handOf(d).hand;
+    expect([name(1, 1, 1), name(4, 4, 4), name(6, 4, 5), name(3, 1, 2), name(2, 2, 6), name(5, 1, 5), name(1, 3, 6)]).toEqual(['pin', 'zoro', 'shigoro', 'hifumi', 'high', 'low', 'none']);
+    expect(handOf([3, 6, 3]).eye).toBe(6); expect([[1, 1], [2, 2], [4, 6], [3, 1], [1, 5]].map(reachOf)).toEqual(['pin', 'zoro', 'shigoro', 'hifumi', null]);
+  });
+  test('シゴロは中以上、ゾロ目は強以上、ピンゾロは会心以上。目ありの4〜6はミスしない', () => {
+    const rng = seeded('floor'), min: Record<string, number> = {};
+    for (let i = 0; i < 60000; i++) { const t = throwDice(rng, o), h = handOf(t.dice).hand; min[h] = Math.min(min[h] ?? 9, t.level); expect(t.level === 0).toBe(!t.hits.length); }
+    expect(min).toEqual({ none: 0, low: 0, high: 1, shigoro: 2, zoro: 3, pin: 4, hifumi: 0 });
+  });
+  test('最低保証と上限を守る', () => { const rng = seeded('cap'); for (let i = 0; i < 3000; i++) { expect(throwDice(rng, { ...o, floor: 3 }).level).toBeGreaterThanOrEqual(3); const t = throwDice(rng, { ...o, floor: 1, cap: 3 }); expect(t.level >= 1 && (t.level <= 3)).toBe(true); } });
+  test('倍プッシュはピンゾロ・ミス・弱・特大に付かず、出目は半々。赤はほぼ勝つ', () => {
+    const rng = seeded('bet'), n = [0, 0, 0], win = [0, 0, 0]; let wins = 0;
+    for (let i = 0; i < 40000; i++) { const t = throwDice(rng, o); if (extraOf(rng, t, all) === 'double') { expect(t.level > 1 && t.level < 5).toBe(true); expect(handOf(t.dice).hand).not.toBe('pin'); }
+      const b = nextBet(rng); n[b.hint]!++; if (b.die > 3) { win[b.hint]!++; wins++; } }
+    expect(Math.abs(wins / 40000 - .5)).toBeLessThan(.01); expect(win[2]! / n[2]!).toBeGreaterThan(.9); expect(win[1]! / n[1]!).toBeGreaterThan(win[0]! / n[0]!);
+  });
+  test('確定の予告は絶対にガセらない。赤と全員ダッシュは9割以上、金は会心以上', () => {
+    const rng = seeded('show'), red = [0, 0], pack = [0, 0];
+    for (let i = 0; i < 80000; i++) {
+      const t = throwDice(rng, o), extra = extraOf(rng, t, all), p = showOf({ ...t, extra }, rng), good = t.level >= 3 || !!extra;
+      if (p.scene && p.scene in SURE) expect(t.level).toBeGreaterThanOrEqual(SURE[p.scene as keyof typeof SURE].min);
+      if (p.scene === 'dark' && p.offs === 3) expect(good).toBe(true);
+      if (p.aura[2] === 3 || p.scene === 'line' && p.tone === 3) expect(t.level).toBeGreaterThanOrEqual(4);
+      if (p.aura[0] > 1 || p.aura[1] - p.aura[0] > 1 || p.aura[2] - p.aura[1] > 1) expect(good).toBe(true);
+      if (p.slide) expect(isRare(handOf(t.dice).hand)).toBe(true);
+      if (p.aura[2] === 2) { red[0]!++; if (good) red[1]!++; } if (p.scene === 'pack') { pack[0]!++; if (good) pack[1]!++; }
+    }
+    expect(red[1]! / red[0]!).toBeGreaterThan(.9); expect(pack[1]! / pack[0]!).toBeGreaterThan(.85);
+  });
 });
 test('戦場は前と違う所になる。ゲージは敵の体力で2〜5本', () => {
   const rng = seeded('place'); let last = pickPlace(rng); for (let i = 0; i < 300; i++) { const next = pickPlace(rng, last); expect(next).not.toBe(last); last = next; }

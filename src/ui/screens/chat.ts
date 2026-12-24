@@ -42,12 +42,12 @@ export function chatBody(g: GroupView, me: string, today: string, openId: string
   };
   return `<div class="messages ${all ? '' : 'log'}">${byDay(lines, l => dayKey(l.at), today, (l, prev) => {
     if ('msg' in l) return message(l.msg, prev && 'msg' in prev ? prev.msg : null);
-    if ('raid' in l) return act(l.raid.userId, l.at, l.raid.auto ? '自動攻撃' : '攻撃', `${esc(l.raid.enemyName)}に${l.raid.count > 1 ? `${l.raid.count}回で` : ''}<b>${l.raid.total}</b>ダメージ`, '', 'raid');
+    if ('raid' in l) return act(l.raid.userId, l.at, l.raid.auto ? '自動攻撃' : '攻撃', `${esc(l.raid.enemyName)}に${l.raid.count > 1 ? `${l.raid.count}回で` : ''}<b>${l.raid.total}</b>ダメージ${l.raid.feats.length ? `<br><em class="feat">${l.raid.feats.slice(-4).map(esc).join('</em><em class="feat">')}</em>` : ''}`, '', 'raid');
     if ('poke' in l) return act(l.poke.from, l.at, '煽り', `${esc(who(l.poke.to).name)}へ「${esc(l.poke.text)}」`, '', 'poke');
     if ('strong' in l) { const s = l.strong, names = (ids: string[]) => ids.map(x => esc(who(x).name)).join('と');
-      if ('miss' in l) return act(s.userId, l.at, '強攻撃', `不発…　${names(s.waited)}の承認待ちだった`, '', 'strong-miss');
+      if ('miss' in l) return act(s.userId, l.at, '承認攻撃', `不発…　${names(s.waited)}の承認待ちだった`, '', 'strong-miss');
       const left = s.status === 'wait' ? `承認待ち。<b>あと${s.left}人</b>` : s.status === 'fired' ? `<b>${s.total}</b>ダメージ！（承認 ${names(s.ok)}）` : '時間切れ';
-      return act(s.userId, l.at, '強攻撃', left, s.todo ? `<button class="approve hot" data-do="approve" data-id="${s.id}">承認</button>` : '', `strong-line is-${s.status}`, 'が引いた！'); }
+      return act(s.userId, l.at, '承認攻撃', left, s.todo ? `<button class="approve hot" data-do="approve" data-id="${s.id}">承認</button>` : '', `strong-line is-${s.status}`, 'が引いた！'); }
     if ('use' in l) return act(l.use.userId, l.at, 'アイテム', `${itemName(l.use)}を使った……${l.use.ok ? `<b>成功！</b>${ITEMS[l.use.kind].done}` : '失敗'}`, '', `use ${l.use.ok ? 'ok-use' : ''}`);
     if ('end' in l) return `<div class="act end is-${l.end.kind}">${spriteSvg(l.end.enemyId, 2)}<p><b>${esc(l.end.enemyName)}${l.end.kind === 'won' ? 'を倒した！' : 'に逃げられた'}</b>${l.end.mvp.length ? `<span>MVP ${l.end.mvp.map(id => esc(who(id).name)).join('・')}</span>` : ''}${l.end.culprits.length ? `<span class="guilty">戦犯 ${l.end.culprits.map(esc).join('・')}</span>` : ''}</p></div>`;
     const heart = (f: FeedItem) => f.mine ? (f.likes ? `<span class="like still" aria-label="いいね ${f.likes}">${icon.heart}${f.likes}</span>` : '')

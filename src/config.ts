@@ -14,14 +14,23 @@ export const CONFIG = {
   // 開封の演出。色が1段上がる割合は、当たりのほうを高くする（色が上がるほど信頼できる）
   reveal: { upOnHit: 0.4, upOnMiss: 0.15, charge: [450, 1050] as const, perStep: 200 },
   attackCost: 1,
-  auto: { minutesBefore: 10, power: 0.5 },   // 日付が変わる少し前（3:50）に、余ったAPで自動攻撃。会心は出ない
-  rush: { holdMs: 380, speed: [0.6, 0.3] as const },   // 長押しの連続攻撃。だんだん速くなる
-  damageTiers: [
-    { weight: 55, min: 3, max: 7 },
-    { weight: 30, min: 9, max: 14 },
-    { weight: 12, min: 18, max: 28 },
-    { weight: 3, min: 40, max: 60 },
-  ],
+  auto: { minutesBefore: 10, power: 0.5 },   // 日付が変わる少し前（3:50）に、余ったAPで自動攻撃。強までで、特殊攻撃も出ない
+  // サイコロの攻撃。出目は本物の確率のまま。強さは 0ミス 1弱 2中 3強 4会心 5特大 で、出目ごとの割合（%）で決まる
+  dice: {
+    spread: { none: [35, 40, 18, 5, 1.5, .5], low: [10, 50, 30, 8, 1.5, .5], high: [0, 35, 45, 15, 4, 1], shigoro: [0, 0, 45, 35, 15, 5], zoro: [0, 0, 0, 50, 33, 17], pin: [0, 0, 0, 0, 40, 60], hifumi: [70, 15, 0, 0, 0, 15] },
+    // multi は1回分、all は今日記録した人1人分
+    power: { graze: [2, 4], poke: [4, 7], slash: [8, 12], multi: [4, 5], heavy: [17, 22], thrust: [15, 20], crit: [36, 45], cleave: [56, 70], all: [18, 21] },
+    multi: [50, 28, 15, 7],                   // 連撃が2〜5回になる割合
+    slay: 0.3, slayRate: 0.3,                 // 一撃必殺は敵の体力の割合。ピンゾロの特大のうち、出る割合
+    // 特殊攻撃が付く割合（%）と、その内訳
+    extra: { none: 6, low: 12, high: 19, shigoro: 45, zoro: 60, pin: 100, hifumi: 6 },
+    extras: { rush: 28, double: 18, relay: 16, gift: 12, heal: 42 },
+    rushUp: 0.25, relay: 4,                   // 連チャンは1回ごとに威力がこれだけ増える。リレーは目×これ
+    giftLevel: 3, whetLevel: 4,               // 置き土産と研ぎ石が保証する強さ
+    // 倍プッシュ。色 [なし, 緑, 赤] の割合。出目は1/2のまま、赤は約96%、緑は約55%、なしは約42%で勝つ
+    bet: { win: [48, 40, 12], lose: [66.5, 33, .5], rounds: 3, waitMs: 180_000 },
+    heal: { to: { me: 40, one: 35, all: 25 }, me: [40, 38, 22], one: [30, 45, 25] },   // 力 +1〜3 の割合。all は全員 +1
+  },
   // 敵が動く確率。その日のカードの敵ptのうち、未達成の割合がこの値「以下」なら（上から判定）
   enemyActChance: [
     { upTo: 0.15, chance: 0.05 },
@@ -30,11 +39,9 @@ export const CONFIG = {
     { upTo: 0.85, chance: 0.55 },
     { upTo: 1, chance: 0.75 },
   ],
-  // 偶然出る強攻撃。仲間の承認がそろうと発動し、3:50までにそろわなければ不発。need は引いた人以外のうちの割合
+  // 偶然出る承認攻撃。仲間の承認がそろうと発動し、3:50までにそろわなければ不発。need は引いた人以外のうちの割合
   strong: { chance: 0.02, min: 90, max: 110, need: 0.5 },
-  // 攻撃のステップアップ。威力の段階ごとの、1〜4段目で止まる割合。4段目は会心だけ
-  steps: [[60, 30, 10, 0], [30, 45, 25, 0], [10, 30, 60, 0], [25, 0, 0, 75]] as const,
-  gaugePer: 156,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
+  gaugePer: 180,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
   heal: { heal10: 27, heal20: 54 },   // 1人あたりの回復量
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
@@ -108,8 +115,8 @@ export interface EnemyDef {
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 470, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 790, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 625, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 300, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 540, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 910, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 720, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 345, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];

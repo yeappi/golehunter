@@ -6,7 +6,7 @@ import { sfx } from './sound.js';
 import { drawSprite, spriteHeight } from './sprites.js';
 
 export interface Fighter { id: string; color: string; awake: boolean }
-const STEP = ['#d8ccc4', '#8fd0ff', '#ff6f58', '#ffd768'];
+const STEP = ['#d8ccc4', '#58d68a', '#ff4b38', '#ffd768'];
 const W = 270, SPOT = [[86, 9], [48, -15], [8, -3], [10, 33]] as const;
 const cache = new Map<string, HTMLCanvasElement>();
 function art(name: string, color = '', white = false) {
@@ -16,7 +16,7 @@ function art(name: string, color = '', white = false) {
     cache.set(k, c); }
   return c;
 }
-interface Num { v: string; x: number; y: number; t: number; life: number; size: number; color: string }
+interface Num { v: string; by?: string; x: number; y: number; t: number; life: number; size: number; color: string }
 interface Dot { x: number; y: number; vx: number; vy: number; t: number; life: number; size: number; color: string; g: number }
 interface Cut { x: number; y: number; a: number; len: number; w: number; t: number; life: number; color: string }
 
@@ -26,9 +26,12 @@ export class Stage {
   menace = false; defeated = false; guarded = false; asleep = false;
   /** 暗転の間、まわりの表示も消す */
   onHush: (on: boolean) => void = () => {};
-  private step = 0; private who = ''; private dark = 0; private darkTo = 0; private running = false; private watch: ResizeObserver;
-  charge: { id: string; level: number } | null = null;     // 強攻撃を構えている人と、承認の割合
-  private shout = 0; push = 0; squash = 0; flash = 0; shake = 0; freeze = 0; lean = 0; zoom = 0; lunge = new Map<string, number>();
+  step = 0; who = ''; private dark = 0; darkTo = 0; private running = false; private watch: ResizeObserver;
+  charge: { id: string; level: number } | null = null;     // 承認攻撃を構えている人と、承認の割合
+  /** 光をまとう人（置き土産）、枕元に力がある人、湯気が出る人（前がミス）、倒れている人、跳ねる人 */
+  gifts: string[] = []; pillows: string[] = []; steam = ''; down = ''; hop = '';
+  shoutText: string[] = []; shoutTone = 0;
+  shout = 0; push = 0; squash = 0; flash = 0; shake = 0; freeze = 0; lean = 0; zoom = 0; lunge = new Map<string, number>();
   nums: Num[] = []; dots: Dot[] = []; cuts: Cut[] = []; t = 0; last = 0; calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   constructor(private el: HTMLCanvasElement) { this.c = el.getContext('2d')!; this.fit(); this.watch = new ResizeObserver(() => this.fit()); this.watch.observe(el); }
   start() { if (!this.running) { this.running = true; requestAnimationFrame(n => this.loop(n)); } }
@@ -52,8 +55,8 @@ export class Stage {
       if (this.hp < .5 && Math.random() < (this.hp < .2 ? .05 : .025)) this.dots.push({ x: 162 + Math.random() * 86, y: this.ground - 96, vx: 0, vy: 0, t: 0, life: .8, size: 3, color: '#bfe3ff', g: 90 });
     }
   }
-  private at(id: string): [number, number] { const i = Math.max(0, this.fighters.findIndex(f => f.id === id)), s = SPOT[i % 4]!; return [s[0], this.ground + s[1]]; }
-  private burst(x: number, y: number, n: number, v: number, colors: string[], size = 3) { if (this.calm) return; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = v * (.3 + Math.random()); this.dots.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - v * .3, t: 0, life: .35 + Math.random() * .4, size: size * (.5 + Math.random()), color: colors[i % colors.length]!, g: 420 }); } }
+  at(id: string): [number, number] { const i = Math.max(0, this.fighters.findIndex(f => f.id === id)), s = SPOT[i % 4]!; return [s[0], this.ground + s[1]]; }
+  burst(x: number, y: number, n: number, v: number, colors: string[], size = 3) { if (this.calm) return; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = v * (.3 + Math.random()); this.dots.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - v * .3, t: 0, life: .35 + Math.random() * .4, size: size * (.5 + Math.random()), color: colors[i % colors.length]!, g: 420 }); } }
 
   private back_: HTMLCanvasElement | null = null;
   private place: PlaceId = 'alley';
@@ -93,18 +96,23 @@ export class Stage {
     c.drawImage(art(this.enemy, '', this.flash > 0 && this.flash % .06 > .03), -8, -rows);
     c.restore();
     if (low && !this.asleep && Math.sin(this.t * 5) > .2) { c.fillStyle = '#ffb0a1'; c.font = '900 13px sans-serif'; c.textAlign = 'center'; c.fillText('ﾊｧ ﾊｧ', 150, G - 84); }
+    if (low && !this.asleep) for (let k = 0; k < 3; k++) { const q = (this.t * .9 + k * .12) % 1; c.globalAlpha = .5 * (1 - q); c.fillStyle = '#e8dcd6'; c.fillRect(152 - q * 22, G - 38 - k * 5 - q * 8, 4 + q * 5, 4 + q * 5); c.globalAlpha = 1; }   // 荒い息
   }
   private hero(c: CanvasRenderingContext2D, f: Fighter, i: number) {
     const [sx, sy] = SPOT[i]!, G = this.ground, S = 3.4;
+    if (this.down === f.id) { c.save(); c.translate(sx + 6, G + sy + 14); c.rotate(-Math.PI / 2); c.scale(2.8, 2.8); c.drawImage(art('hero', f.color), 0, 0); c.restore(); return; }
+    if (!f.awake && this.pillows.includes(f.id)) { const px = sx + 58, py = G + sy + 6; c.globalAlpha = .3 + .15 * Math.sin(this.t * 4); c.fillStyle = '#ffd768'; c.fillRect(px - 7, py - 19, 17, 25); c.globalAlpha = 1; c.fillStyle = '#14101f'; c.fillRect(px - 1, py - 17, 5, 15); c.fillStyle = '#e9eefc'; c.fillRect(px, py - 16, 3, 13); c.fillStyle = '#ffd45a'; c.fillRect(px - 4, py - 3, 11, 3); }   // 枕元に置かれた力
     if (!f.awake) { c.save(); c.translate(sx, G + sy + 13); c.rotate(-Math.PI / 2); c.scale(2.5, 2.5); c.drawImage(art('hero', f.color), 0, 0); c.restore(); const d = (this.t * .5 + i * .3) % 1; c.globalAlpha = 1 - d; c.fillStyle = '#fff'; c.font = '900 13px sans-serif'; c.textAlign = 'left'; c.fillText('z', sx + 30 + d * 10, G + sy - 20 - d * 16); c.globalAlpha = 1; return; }
-    const mine = this.who === f.id, l = this.lunge.get(f.id) ?? 0, x = sx + (134 - sx) * l, y = G + sy - 14 * S + 6 + Math.round(Math.sin(this.t * 2.6 + i) * 1.2);
+    const mine = this.who === f.id, l = this.lunge.get(f.id) ?? 0, x = sx + (134 - sx) * l, y = G + sy - 14 * S + 6 + Math.round(Math.sin(this.t * 2.6 + i) * 1.2) - (this.shout > 0 && this.who !== f.id || this.hop === f.id ? Math.abs(Math.sin(this.t * 11 + i * .7)) * 11 : 0);
     const hold = this.charge?.id === f.id, low = mine && this.step ? 3 : 0;
     c.fillStyle = '#0006'; c.beginPath(); c.ellipse(x + 26, G + sy + 6, 20, 4, 0, 0, 7); c.fill();
+    if (mine && this.step >= 2) { const col = STEP[this.step - 1]!, n = this.step; for (let k = 0; k < 10 + n * 5; k++) { const q = (this.t * (1.1 + n * .25) + k * .137) % 1, a = k * 2.4; c.globalAlpha = (1 - q) * (.35 + n * .1); c.fillStyle = col; const z = 5 + n * 1.6; c.fillRect(x + 24 + Math.cos(a) * (24 - q * 12) - z / 2, y + 48 - q * (46 + n * 13), z, z); } c.globalAlpha = 1; }
+    if (this.gifts.includes(f.id)) { for (let k = 0; k < 14; k++) { const q = (this.t * .8 + k * .071) % 1, a = k * 2.4; c.globalAlpha = 1 - q * q; c.fillStyle = k % 3 ? '#ffd768' : '#fff'; c.fillRect(x + 22 + Math.cos(a) * 25, y + 48 - q * 66, 5, 5); } c.globalAlpha = 1; }   // 置き土産を持っている
     if (hold) this.raised(c, x, y, S);
     c.save(); c.translate(x, y + low); c.scale(S, S * (1 - low * .02)); c.drawImage(art('hero', f.color), 0, 0); c.restore();
     if (mine && this.step >= 2) { const col = STEP[this.step - 1]!, p = .55 + .35 * Math.sin(this.t * 22); c.globalAlpha = p; c.fillStyle = col; c.fillRect(x + 14.1 * S, y + 3.4 * S + low, S * 1.3, S * 4.6); c.globalAlpha = p * .35; c.fillRect(x + 13.3 * S, y + 2.4 * S + low, S * 3, S * 6.4); c.globalAlpha = 1; }
-    if (mine && this.step) for (let s = 0; s < 4; s++) { c.fillStyle = s < this.step ? STEP[s]! : '#0009'; c.fillRect(x - 2 + s * 14, y - 14, 12, 6); }
-    if (this.shout > 0 && !mine) { const s = Math.sin(this.t * 24) * 1.5; c.fillStyle = '#fff'; c.font = '900 14px "Zen Maru Gothic",sans-serif'; c.textAlign = 'center'; c.strokeStyle = '#140808'; c.lineWidth = 4; const t = ['いけ！', 'やれ！', '今だ！'][i % 3]!; c.strokeText(t, x + 24, y - 20 + s); c.fillText(t, x + 24, y - 20 + s); }
+    if (this.shout > 0 && this.who !== f.id) { const v = Math.sin(this.t * 24) * 1.5; c.font = `900 ${this.shoutTone ? 17 : 14}px "Zen Maru Gothic",sans-serif`; c.textAlign = 'center'; c.strokeStyle = '#140808'; c.lineWidth = 4; c.fillStyle = ['#fff', '#58d68a', '#ff6a55'][this.shoutTone]!; const t = this.shoutText[i] ?? ''; const tx = Math.max(c.measureText(t).width / 2 + 5, x + 24), ty = y - (i === 1 ? 32 : 12) + v; c.strokeText(t, tx, ty); c.fillText(t, tx, ty); }
+    if (this.steam === f.id) for (let k = 0; k < 5; k++) { const q = (this.t * .7 + k * .2) % 1; c.globalAlpha = .4 * (1 - q); c.fillStyle = '#ffd9c8'; c.fillRect(x + 12 + (k * 11) % 27, y - q * 20, 4, 4); c.globalAlpha = 1; }
   }
   /** 振りかぶったまま光る大剣。承認が入るほど大きく明るくなる */
   private raised(c: CanvasRenderingContext2D, x: number, y: number, S: number) {
@@ -112,59 +120,38 @@ export class Stage {
     c.globalAlpha = .18 + v * .3; c.fillStyle = v > .9 ? '#ffd768' : '#e98a4a'; c.fillRect(-w, -len - 6, w * 2, len + 8); c.globalAlpha = 1; c.fillStyle = '#14101f'; c.fillRect(-w / 2 - 2, -len - 2, w + 4, len + 2); c.fillStyle = v > .9 ? '#fff3c4' : '#c9d1e0'; c.fillRect(-w / 2, -len, w, len); c.fillStyle = '#fff'; c.fillRect(-w / 2, -len, 2, len); c.fillStyle = '#ffd45a'; c.fillRect(-w / 2 - 5, -4, w + 10, 5); c.restore();
   }
 
-  /** 1発当てる。grade は 0弱 1中 2強 3会心 4強攻撃 */
-  private hit(dmg: number, grade: number, tint = '#fff') {
+  /** 1発当てる。grade は 0弱 1中 2強 3会心 4承認攻撃 */
+  hit(dmg: number, grade: number, tint = '#fff') {
     const G = this.ground, cx = 198 + Math.random() * 20, cy = G - 52 + Math.random() * 16 - 8, z = [.35, .6, 1, 1.7, 2.3][grade]!;
     this.push = Math.min(1.5, [.18, .42, .85, 1.35, 1.6][grade]!); this.squash = [.15, .35, .7, 1.1, 1.3][grade]!; this.flash = .06 + grade * .06;
     if (!this.calm) { this.shake = [1.5, 4, 9, 17, 24][grade]!; this.freeze = [0, .035, .085, .15, .22][grade]!; if (grade >= 3) this.zoom = grade === 4 ? .16 : .1; }
     const a = -.7 + (Math.random() - .5) * .7; this.cuts.push({ x: cx, y: cy, a, len: 70 + z * 74, w: 6 + z * 13, t: 0, life: .2 + z * .1, color: tint });
     if (grade >= 3) this.cuts.push({ x: cx, y: cy, a: a + 1.5, len: 60 + z * 74, w: 6 + z * 12, t: -.04, life: .45, color: '#fff' });
     this.burst(cx, cy, [3, 7, 15, 34, 60][grade]!, [70, 110, 170, 260, 330][grade]!, grade >= 3 ? ['#ffd768', '#fff', '#ff6f58'] : ['#fff1e6', tint, '#c98a5e'], 2 + grade * .7);
-    this.nums.push({ v: String(dmg), x: grade >= 3 ? 184 : cx - 10 + Math.random() * 20, y: grade >= 3 ? G - 14 : G - 58 + Math.random() * 14, t: 0, life: [.6, .8, 1.1, 1.7, 2.2][grade]!, size: [17, 23, 34, 62, 76][grade]!, color: grade >= 3 ? '#ffd768' : grade === 2 ? '#ffb59f' : '#fff1e6' });
+    this.nums.push({ v: String(dmg), x: grade >= 3 ? 184 : cx - 10 + Math.random() * 20, y: grade >= 3 ? G - 14 : G - 58 + Math.random() * 14, t: 0, life: [.6, .8, 1.1, 1.7, 2.2][grade]!, size: [17, 23, 34, 62, 76][grade]! * (dmg > 99 && grade > 2 ? .74 : 1), color: grade >= 3 ? '#ffd768' : grade === 2 ? '#ffb59f' : '#fff1e6' });
     sfx.hit(Math.min(3, grade));
   }
-  private rushIn(id: string, ms = 90) { const from = performance.now(); return new Promise<void>(r => { const f = () => { const p = ms ? Math.min(1, (performance.now() - from) / ms) : 1; this.lunge.set(id, p * p); if (p < 1) requestAnimationFrame(f); else r(); }; f(); }); }
-  private back(id: string, ms = 190) { const from = performance.now(), s = this.lunge.get(id) ?? 1; const f = () => { const p = Math.min(1, (performance.now() - from) / ms); this.lunge.set(id, s * (1 - p)); if (p < 1) requestAnimationFrame(f); }; f(); }
+  rushIn(id: string, ms = 90) { const from = performance.now(); return new Promise<void>(r => { const f = () => { const p = ms ? Math.min(1, (performance.now() - from) / ms) : 1; this.lunge.set(id, p * p); if (p < 1) requestAnimationFrame(f); else r(); }; f(); }); }
+  back(id: string, ms = 190) { const from = performance.now(), s = this.lunge.get(id) ?? 1; const f = () => { const p = Math.min(1, (performance.now() - from) / ms); this.lunge.set(id, s * (1 - p)); if (p < 1) requestAnimationFrame(f); }; f(); }
   /** 起きている仲間の追撃。見た目だけで、ダメージはない */
-  private async follow(except: string) {
+  async follow(except: string) {
     for (const f of this.fighters.slice(0, 4).filter(x => x.awake && x.id !== except)) {
       void this.rushIn(f.id, 80).then(() => { this.cuts.push({ x: 196 + Math.random() * 26, y: this.ground - 60 + Math.random() * 40, a: Math.random() * 3, len: 90, w: 9, t: 0, life: .22, color: f.color }); this.push = Math.max(this.push, .5); this.squash = .4; this.shake = this.calm ? 0 : Math.max(this.shake, 5); sfx.hit(1); this.back(f.id); });
       await new Promise(r => setTimeout(r, 120));
     }
   }
   /** 5人目以降の人が攻撃する時は、画面の中へ入れ替える */
-  private bring(id: string) {
+  bring(id: string) {
     const i = this.fighters.findIndex(f => f.id === id); if (i < 0) return;
     if (i > 3) { const list = [...this.fighters]; [list[2], list[i]] = [list[i]!, list[2]!]; this.fighters = list; }
     const f = this.fighters.find(x => x.id === id)!; if (!f.awake) this.fighters = this.fighters.map(x => x === f ? { ...f, awake: true } : x);
   }
-  /** 強攻撃を構えている人を、画面の中に立たせる */
+  /** 5人目以降の人を、寝ているかどうかは変えずに画面の中へ入れる */
+  show(id: string) { const i = this.fighters.findIndex(f => f.id === id); if (i > 3) { const list = [...this.fighters]; [list[2], list[i]] = [list[i]!, list[2]!]; this.fighters = list; } }
+  /** 承認攻撃を構えている人を、画面の中に立たせる */
   stand(id: string) { this.bring(id); }
-  private async hush(ms: number, wait: (ms: number) => Promise<void>, dark: number) { sfx.hush(); this.darkTo = dark; this.onHush(true); await wait(ms); this.darkTo = 0; this.dark = 0; this.onHush(false); }
+  async hush(ms: number, wait: (ms: number) => Promise<unknown>, dark: number) { sfx.hush(); this.darkTo = dark; this.onHush(true); await wait(ms); this.darkTo = 0; this.dark = 0; this.onHush(false); }
 
-  /** 自分の攻撃。steps は止まる段。push() は PUSH が押されるか自動で進むまで待つ */
-  async play(actor: string, a: AttackResult, steps: number, push: (steps: number) => Promise<void>, skipped: () => boolean, onHit: (dealt: number) => void) {
-    const wait = (ms: number) => new Promise<void>(r => setTimeout(r, skipped() ? 0 : ms)), crit = a.tier === 3;
-    this.bring(actor); this.who = actor;
-    for (let s = 1; s <= steps && !skipped(); s++) {
-      this.step = s; sfx.step(s); const [x, y] = this.at(actor);
-      if (s > 1) this.burst(x + 48, y - 34, 5 + s * 3, 70 + s * 20, [STEP[s - 1]!]);
-      if (s === 4) this.shout = 1;
-      await wait([0, 260, 380, 460, 560][s]!);
-    }
-    if (steps >= 3 && !skipped()) await push(steps);
-    if (crit && !skipped()) await this.hush(430, wait, .94);
-    this.shout = 0; await this.rushIn(actor, skipped() ? 0 : 90); this.step = 0;
-    let dealt = 0; const n = crit ? 1 : a.hits.length;
-    for (let i = 0; i < n; i++) {
-      const last = i === n - 1; dealt = last ? a.total : dealt + a.hits[i]!;
-      this.hit(last ? a.total : a.hits[i]!, last ? a.tier : Math.min(1, a.tier), last ? STEP[Math.min(3, steps - 1)] : '#fff'); onHit(dealt);
-      await wait(last ? 120 : 85);
-    }
-    if (crit) { sfx.crit(); await wait(330); if (!skipped()) void this.follow(actor); }
-    this.back(actor); this.who = '';
-    await wait([200, 260, 420, 900][a.tier]!);
-  }
   /** 留守中の攻撃や、長押しの連続攻撃を短く流す。speed は1が標準で、小さいほど速い */
   async replay(actor: string, a: AttackResult, skipped: () => boolean, onHit: () => void, speed = 1) {
     const wait = (ms: number) => new Promise<void>(r => setTimeout(r, skipped() ? 0 : ms * speed));
@@ -173,7 +160,7 @@ export class Stage {
     if (a.tier === 3) { sfx.crit(); if (!skipped()) void this.follow(actor); await wait(500); }
     this.back(actor, 90 + 100 * speed); await wait(260);
   }
-  /** 承認がそろった強攻撃 */
+  /** 承認がそろった承認攻撃 */
   async fire(actor: string, a: AttackResult, skipped: () => boolean, onHit: () => void) {
     const wait = (ms: number) => new Promise<void>(r => setTimeout(r, skipped() ? 0 : ms));
     this.bring(actor); this.charge = { id: actor, level: 1 }; this.who = actor; this.shout = 1; const [x, y] = this.at(actor); this.burst(x + 40, y - 80, 18, 120, ['#ffd768', '#fff']);
@@ -182,7 +169,7 @@ export class Stage {
     this.charge = null; await this.rushIn(actor, skipped() ? 0 : 70); this.hit(a.total, 4, '#ffd768'); sfx.crit(); onHit();
     await wait(420); if (!skipped()) void this.follow(actor); await wait(700); this.back(actor); this.who = ''; await wait(600);
   }
-  /** 強攻撃を引いた瞬間 */
+  /** 承認攻撃を引いた瞬間 */
   appear(id: string) { sfx.found(); this.flash = .3; const [x, y] = this.at(id); this.burst(x + 30, y - 60, 26, 150, ['#ffd768', '#e98a4a', '#fff']); }
   /** 承認が1人入った */
   cheer(id: string) { const [x, y] = this.at(id); this.burst(x + 40, y - 80, 14, 110, ['#ffd768', '#fff']); }

@@ -22,7 +22,7 @@ export const replyTo = (w: World, userId: string, groupId: string, day: string) 
 export function progress(w: World, id: SubId, userId: string, groupId: string, day: string): Progress {
   const S = CONFIG.subs, once = (done: boolean, possible: boolean): Progress => ({ now: done ? 1 : 0, need: 1, possible });
   const said = () => w.messages.filter(m => m.groupId === groupId && m.userId === userId && m.at >= dayStart(day) && m.at < dayStart(addDays(day, 1)));
-  const hits = (who?: string) => w.attacks.filter(a => a.groupId === groupId && a.day === day && !a.auto && (!who || a.userId === who)).length;
+  const hits = (who?: string) => w.attacks.filter(a => a.groupId === groupId && a.day === day && !a.auto && !a.from && !a.strong && (!who || a.userId === who)).length;
   const fighting = questOf(w, groupId)?.status === 'active', ap = () => w.members.find(m => m.groupId === groupId && m.userId === userId)?.ap ?? 0;
   const cardsLeft = () => TASKS.some(t => !w.grants.includes(grantKey(userId, day, t.id)));
   const idled = () => w.attacks.some(a => a.groupId === groupId && a.day === day && a.auto && a.userId === userId);   // 自動で使われた分は「使い切った」に数えない
