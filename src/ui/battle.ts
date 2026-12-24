@@ -9,7 +9,11 @@ export interface Fighter { id: string; color: string }
 
 export class Stage {
   private ctx: CanvasRenderingContext2D;
-  private aura: number | null = null;
+  private auraNow: number | null = null;
+  /** ボタンなど、画面の外側もオーラの色に合わせる */
+  onAura: (aura: number | null) => void = () => {};
+  private get aura() { return this.auraNow; }
+  private set aura(v: number | null) { this.auraNow = v; this.onAura(v); }
   private actor = ''; private lunge = 0; private shake = 0; private flash = 0; private slash = 0;
   private numbers: { v: number; t: number; x: number }[] = [];
   private t = 0; private running = false;

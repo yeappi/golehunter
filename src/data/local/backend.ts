@@ -22,7 +22,7 @@ export function seedWorld(now: number, rng: Rng): World {
   advance(w, start, rng, mates);
   for (const m of w.members) m.ap = 0;
   advance(w, now, rng, mates);
-  for (const g of w.groups) w.reads[`${ME}:${g.id}:talk`] = start;
+  for (const g of w.groups) w.reads[`${ME}:${g.id}:chat`] = start;
   return w;
 }
 

@@ -1,4 +1,4 @@
-import type { ChatChannelId, ChannelId } from '../config.js';
+import type { ReadId } from '../config.js';
 import type { RecordInput } from '../domain/records.js';
 import type { Attack } from './world.js';
 
@@ -9,12 +9,12 @@ export type Command = { id: string } & (
   | { type: 'record.add'; input: RecordInput }
   | { type: 'record.share'; recordId: string; shared: boolean }
   | { type: 'record.delete'; recordId: string }
-  | { type: 'message.send'; groupId: string; channel: ChatChannelId; text: string }
+  | { type: 'message.send'; groupId: string; text: string }
   | { type: 'message.react'; messageId: string; reaction: string }
   | { type: 'like.toggle'; groupId: string; recordId: string }
   | { type: 'quest.attack'; groupId: string }
   | { type: 'quest.next'; groupId: string }
-  | { type: 'channel.read'; groupId: string; channel: ChannelId }
+  | { type: 'tab.read'; groupId: string; tab: ReadId }
 );
 export type Result =
   | { type: 'done' }

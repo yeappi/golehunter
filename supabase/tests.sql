@@ -5,7 +5,7 @@ insert into golehunter.groups values ('10000000-0000-0000-0000-000000000001','g1
 insert into golehunter.members(group_id,user_id) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001'),('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'),('10000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003');
 insert into golehunter.records(id,user_id,day,kind,public_text,shared) values ('20000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','2026-12-24','weight','前回から −0.3kg',true),('20000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001','2026-12-24','meal','秘密',false);
 insert into golehunter.record_private values ('20000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','{"kg":71.3}');
-insert into golehunter.messages(group_id,user_id,channel,body) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','talk','やあ');
+insert into golehunter.messages(group_id,user_id,body) values ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','やあ');
 create function pg_temp.fails(q text) returns boolean language plpgsql as $$ begin execute q; return false; exception when others then return true; end $$;
 create function pg_temp.ok(name text, pass boolean) returns void language plpgsql as $$ begin if pass is not true then raise exception 'NG: %', name; end if; raise notice 'OK: %', name; end $$;
 insert into golehunter.records(user_id,day,at,kind,public_text) values ('00000000-0000-0000-0000-000000000001','2026-12-01',now() - interval '20 days','meal','参加前');

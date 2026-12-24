@@ -1,4 +1,4 @@
-import { CONFIG, REACTIONS, type ChatChannelId } from '../config.js';
+import { CONFIG, REACTIONS } from '../config.js';
 import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
 import { grantKey, type ApSource } from '../domain/points.js';
 import { attack, newQuest, settle, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
@@ -14,7 +14,7 @@ export interface StoredRecord {
   input: RecordInput;             // 実体重を含む。本人以外へは view.ts を通して出す
   deltaKg: number | null; gained: number; shared: boolean;
 }
-export interface Message { id: string; groupId: string; channel: ChatChannelId; userId: string; at: number; text: string; reactions: Record<string, string[]> }
+export interface Message { id: string; groupId: string; userId: string; at: number; text: string; reactions: Record<string, string[]> }
 export interface Like { groupId: string; recordId: string; userId: string }
 export interface Attack extends AttackResult { id: string; questId: string; groupId: string; userId: string; day: string; at: number }
 export interface Report {
@@ -29,7 +29,7 @@ export interface World {
   records: StoredRecord[]; grants: string[];
   messages: Message[]; likes: Like[];
   quests: Quest[]; attacks: Attack[]; reports: Report[];
-  reads: Record<string, number>;  // `${userId}:${groupId}:${channel}` → 最後に見た時刻
+  reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
   done: { id: string; result: Result }[];
 }
 
@@ -158,7 +158,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
     }
     case 'message.send':
       memberOf(w, cmd.groupId, actor);
-      w.messages.push({ id: newId(w, 'm'), groupId: cmd.groupId, channel: cmd.channel, userId: actor, at: now,
+      w.messages.push({ id: newId(w, 'm'), groupId: cmd.groupId, userId: actor, at: now,
         text: text(cmd.text, CONFIG.limits.message), reactions: {} });
       return done;                     // 発言にAPは付けない
     case 'message.react': {
@@ -197,8 +197,8 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       if (questOf(w, cmd.groupId)?.status !== 'active') startQuest(w, cmd.groupId, day, rng);
       return done;                     // 仲間が先に始めていたら何もしない
     }
-    case 'channel.read':
+    case 'tab.read':
       memberOf(w, cmd.groupId, actor);
-      w.reads[`${actor}:${cmd.groupId}:${cmd.channel}`] = now; return done;
+      w.reads[`${actor}:${cmd.groupId}:${cmd.tab}`] = now; return done;
   }
 }

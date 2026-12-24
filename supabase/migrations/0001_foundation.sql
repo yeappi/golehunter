@@ -24,8 +24,8 @@ create table grants (user_id uuid not null references users on delete cascade, d
 
 create table messages (
   id uuid primary key default gen_random_uuid(), group_id uuid not null references groups on delete cascade, user_id uuid references users on delete set null,
-  channel text not null check (channel in ('talk', 'plan')), body text not null check (char_length(body) between 1 and 500), at timestamptz not null default now());
-create index on messages (group_id, channel, at desc);
+  body text not null check (char_length(body) between 1 and 500), at timestamptz not null default now());
+create index on messages (group_id, at desc);
 create table reactions (message_id uuid references messages on delete cascade, user_id uuid references users on delete cascade, reaction text not null, primary key (message_id, user_id, reaction));
 create table likes (group_id uuid references groups on delete cascade, record_id uuid references records on delete cascade, user_id uuid references users on delete cascade, primary key (group_id, record_id, user_id));
 
@@ -44,7 +44,7 @@ create table reports (
   id uuid primary key default gen_random_uuid(), quest_id uuid not null references quests on delete cascade, group_id uuid not null references groups on delete cascade,
   day date not null, at timestamptz not null default now(), kind text not null check (kind in ('day', 'won', 'lost')), turn jsonb, damage jsonb not null, mvp uuid[] not null,
   unique (quest_id, kind, day));                      -- 同じ日を二度締めない
-create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, channel text, at timestamptz not null, primary key (user_id, group_id, channel));
+create table reads (user_id uuid references users on delete cascade, group_id uuid references groups on delete cascade, tab text check (tab in ('battle', 'chat', 'feed')), at timestamptz not null, primary key (user_id, group_id, tab));
 -- 二重送信の検出。同じ id が来たら、保存済みの結果を返す
 create table commands (id uuid primary key, user_id uuid not null references users on delete cascade, result jsonb not null, at timestamptz not null default now());
 

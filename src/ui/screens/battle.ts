@@ -13,8 +13,35 @@ const turnText = (r: Report) => {
 };
 
 /** 画面の枠。canvas を使い回すため、枠は1回だけ作り、中身は battleParts で更新する */
+const LAMPS = 12;
 export const battleFrame = `<div class="battle"><div class="stage"><canvas id="stage" aria-label="戦闘画面"></canvas><div id="allies"></div></div>
-  <div class="foe" id="foe"></div><div class="act"><button id="attack" data-do="attack"></button><button id="skip" data-do="skip" hidden>スキップ</button></div><div id="log"></div></div>`;
+  <div class="foe" id="foe"></div>
+  <div class="pad"><div class="stock" id="stock"></div>
+    <div class="base" id="base">${Array.from({ length: LAMPS }, (_, i) => `<i class="lamp" style="--a:${i * (360 / LAMPS)}deg;--n:${i / LAMPS}"></i>`).join('')}<span class="wave"></span>
+      <button id="attack" data-do="attack"><span class="cap"><span id="face"></span></span></button></div>
+    <button id="skip" data-do="skip" hidden>スキップ</button></div>
+  <div id="team"></div><div id="log"></div></div>`;
+
+export type PadState = 'ready' | 'empty' | 'run' | 'push' | 'next';
+const FACE: Record<PadState, string> = { ready: 'ATTACK', empty: '記録する', run: '', push: 'PUSH', next: '次の敵へ' };
+const ACTION: Record<PadState, string> = { ready: 'attack', empty: 'record', run: '', push: 'push', next: 'next' };
+
+/** ボタンの状態はここだけで決める。ランプの数が残りの力 */
+export function setPad(state: PadState, ap: number) {
+  const base = document.getElementById('base')!, btn = document.getElementById('attack') as HTMLButtonElement;
+  base.className = `base is-${state}`;
+  btn.disabled = state === 'run'; btn.dataset.do = ACTION[state];
+  btn.setAttribute('aria-label', state === 'run' ? '攻撃中' : FACE[state]);
+  document.getElementById('face')!.textContent = FACE[state];
+  base.querySelectorAll('.lamp').forEach((l, i) => l.classList.toggle('on', i < ap));
+  document.getElementById('stock')!.innerHTML = `<b>${ap}</b><small>のこりの力</small>`;
+}
+/** 押した瞬間の手ごたえ */
+export function hitPad(strong: boolean) {
+  const base = document.getElementById('base')!;
+  base.classList.remove('hit'); void base.offsetWidth; base.classList.add('hit');
+  try { navigator.vibrate?.(strong ? [18, 30, 40] : 22); } catch { /* 振動できない端末 */ }
+}
 
 export const alliesHtml = (g: GroupView, open: boolean) => {
   const shown = open ? g.members : g.members.slice(0, 4), rest = g.members.length - shown.length;

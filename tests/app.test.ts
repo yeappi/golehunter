@@ -35,7 +35,7 @@ describe('記録とAP', () => {
   });
   test('会話ではAPは増えない。いいねは1日1回、付け外ししても増えない', () => {
     run('b', meal()); const recordId = w.records[0]!.id;
-    run('a', { type: 'message.send', groupId: 'g1', channel: 'talk', text: 'やあ' }); expect(ap('g1', 'a')).toBe(0);
+    run('a', { type: 'message.send', groupId: 'g1', text: 'やあ' }); expect(ap('g1', 'a')).toBe(0);
     for (let i = 0; i < 3; i++) run('a', { type: 'like.toggle', groupId: 'g1', recordId });
     expect([ap('g1', 'a'), w.likes.length]).toEqual([1, 1]);
   });
@@ -51,7 +51,7 @@ describe('見える範囲', () => {
   test('隠した記録・消した記録・参加していないグループは見えない', () => {
     run('a', meal('秘密')); const recordId = w.records[0]!.id;
     run('a', { type: 'record.share', recordId, shared: false });
-    run('a', { type: 'message.send', groupId: 'g1', channel: 'talk', text: '内緒話' });
+    run('a', { type: 'message.send', groupId: 'g1', text: '内緒話' });
     expect(JSON.stringify(viewFor(w, 'b', NOW))).not.toContain('秘密');
     expect(JSON.stringify(viewFor(w, 'c', NOW))).not.toContain('内緒話');
     expect(() => run('b', { type: 'like.toggle', groupId: 'g1', recordId })).toThrow();
@@ -66,7 +66,7 @@ describe('見える範囲', () => {
   test('他人の記録や、参加していないグループは操作できない', () => {
     run('a', meal());
     expect(() => run('b', { type: 'record.delete', recordId: w.records[0]!.id })).toThrow();
-    expect(() => run('c', { type: 'message.send', groupId: 'g1', channel: 'talk', text: 'x' })).toThrow();
+    expect(() => run('c', { type: 'message.send', groupId: 'g1', text: 'x' })).toThrow();
     expect(() => run('c', { type: 'quest.attack', groupId: 'g1' })).toThrow();
   });
 });

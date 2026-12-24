@@ -38,3 +38,11 @@ export function drawSprite(ctx: CanvasRenderingContext2D, name: string, x: numbe
   }));
 }
 export const spriteHeight = (name: string) => ART[name]!.length;
+
+/** 画面の部品として使うドット絵 */
+export function spriteSvg(name: string, scale: number, shirt?: string): string {
+  const rows = ART[name]!, w = rows[0]!.length;
+  const dots = rows.flatMap((row, y) => [...row].map((ch, x) => ch === '.' ? '' :
+    `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${shirt && (ch === 'b' || ch === 'B') ? shirt : PALETTE[ch]}"/>`)).join('');
+  return `<svg class="sprite" style="width:${w * scale}px;height:${rows.length * scale}px" viewBox="0 0 ${w} ${rows.length}" shape-rendering="crispEdges" aria-hidden="true">${dots}</svg>`;
+}

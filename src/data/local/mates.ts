@@ -2,7 +2,6 @@
 import type { Command } from '../../app/commands.js';
 import { Rejected } from '../../app/commands.js';
 import { apply, groupsOf, questOf, type World } from '../../app/world.js';
-import type { ChatChannelId } from '../../config.js';
 import { addDays, dayKey, dayStart } from '../../domain/day.js';
 import type { Rng } from '../../domain/rng.js';
 
@@ -34,7 +33,7 @@ function planOf(m: Mate, day: string): Plan[] {
   const plans: Plan[] = [];
   const add = (time: number, make: Plan['make']) => plans.push({ at: time, id: `mate:${m.id}:${day}:${plans.length}`, make });
   const line = pick(m.lines), meal = pick(m.meals), level = Math.floor(r() * 4), lunch = at(11.5, 2), night = at(19, 4);
-  add(at(12, 9), w => groupsOf(w, m.id).slice(0, 1).map(groupId => ({ type: 'message.send', groupId, channel: 'talk' as ChatChannelId, text: line })));
+  add(at(12, 9), w => groupsOf(w, m.id).slice(0, 1).map(groupId => ({ type: 'message.send', groupId, text: line })));
   if (r() > m.effort) return plans;     // 休む日もある
   add(lunch, () => [{ type: 'record.add', input: { kind: 'meal', text: meal } }]);
   add(night, () => [{ type: 'record.add', input: { kind: 'activity', level } }]);

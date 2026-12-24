@@ -2,7 +2,7 @@
 
 ```
 ui/       画面と演出。計算も抽選もしない
-  screens/  chat / feed / room / battle / menu
+  screens/  shell（上・帯・下タブ） / battle / chat / record / feed / me
 data/     backend.ts … 画面から見たサーバーの形
   local/    ブラウザ内の仮サーバーと、仮の仲間（mates.ts）
 app/      commands.ts 操作の一覧 → world.ts 実行 → view.ts 見せてよい情報だけ取り出す

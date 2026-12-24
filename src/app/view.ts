@@ -1,4 +1,4 @@
-import type { ChannelId } from '../config.js';
+import type { ReadId } from '../config.js';
 import { dayKey } from '../domain/day.js';
 import { grantKey, type ApSource } from '../domain/points.js';
 import { actChance, daysLeft, enemyOf, isGuarded } from '../domain/quest.js';
@@ -14,7 +14,7 @@ export interface QuestView {
 export interface GroupView {
   id: string; name: string; members: MemberView[]; messages: Message[]; feed: FeedItem[];
   quest: QuestView | null; attacks: Attack[]; reports: Report[];
-  unread: Record<ChannelId, number>; battleReadAt: number;
+  unread: Record<ReadId, number>; battleReadAt: number;
 }
 export interface AppView { me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; earned: ApSource[] }
 
@@ -39,8 +39,8 @@ export function viewFor(w: World, userId: string, now: number): AppView {
             likes: likes.length, liked: likes.some(l => l.userId === userId), mine: r.userId === userId };
         });
       const reports = w.reports.filter(r => r.groupId === g.id);
-      const readAt = (c: ChannelId) => w.reads[`${userId}:${g.id}:${c}`] ?? 0;
-      const fresh = (list: { at: number; userId?: string }[], c: ChannelId) => list.filter(x => x.at > readAt(c) && x.userId !== userId).length;
+      const readAt = (c: ReadId) => w.reads[`${userId}:${g.id}:${c}`] ?? 0;
+      const fresh = (list: { at: number; userId?: string }[], c: ReadId) => list.filter(x => x.at > readAt(c) && x.userId !== userId).length;
       return {
         id: g.id, name: g.name, messages, feed, attacks, reports, battleReadAt: readAt('battle'),
         members: ids.map(m => ({ ...w.users.find(u => u.id === m.userId)!, ap: m.ap,
@@ -48,7 +48,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
         quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status,
           daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
           menace: q.status === 'active' && actChance(q.usedByDay[today] ?? 0, q.members) >= 0.5 },
-        unread: { talk: fresh(messages.filter(m => m.channel === 'talk'), 'talk'), plan: fresh(messages.filter(m => m.channel === 'plan'), 'plan'),
+        unread: { chat: fresh(messages, 'chat'),
           feed: fresh(feed, 'feed'), battle: fresh(attacks, 'battle') + fresh(reports, 'battle') },
       };
     }),

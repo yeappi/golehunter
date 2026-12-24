@@ -24,15 +24,17 @@ export const CONFIG = {
   limits: { message: 500, meal: 500, name: 12, groupName: 16, minutes: 1440, kgMin: 20, kgMax: 300 },
 };
 
-export const CHANNELS = [
-  { id: 'talk', name: '雑談', section: 'はなす', type: 'chat' },
-  { id: 'plan', name: '作戦会議', section: 'はなす', type: 'chat' },
-  { id: 'feed', name: '活動欄', section: 'みんなの様子', type: 'feed' },
-  { id: 'battle', name: '討伐', section: 'たたかう', type: 'battle' },
+/** 下のタブ。ここの並びがそのまま画面に出る */
+export const TABS = [
+  { id: 'battle', name: '討伐' }, { id: 'chat', name: 'チャット' }, { id: 'record', name: '記録' },
+  { id: 'feed', name: '活動' }, { id: 'me', name: 'じぶん' },
 ] as const;
-export type ChannelId = (typeof CHANNELS)[number]['id'];
-export type ChatChannelId = 'talk' | 'plan';
+export type TabId = (typeof TABS)[number]['id'];
+/** グループごとに未読を数える画面 */
+export type ReadId = 'battle' | 'chat' | 'feed';
 
+/** 空腹チェックで例に出す食べ物 */
+export const HUNGER_FOODS = ['ゆで卵', 'かまぼこ', '冷奴', 'アボカド', 'バナナ', '納豆'] as const;
 export const ACTIVITY_LEVELS = ['ほぼ寝てた', '座りが多め', '外出・家事', '立ち仕事・移動多め', '一日中動いた'] as const;
 export const EXERCISE_LEVELS = ['軽め', 'ふつう', 'きつめ'] as const;
 export const REACTIONS = ['草', 'えらい', '了解'] as const;
