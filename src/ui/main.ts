@@ -365,6 +365,9 @@ function needAp() { toast('力が足りない。先に記録しよう'); $('body
 function openMemo(kind: SlideKind) { memoOpen = kind; render(); const el = document.getElementById(`memo-${kind}`); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'nearest' }); }
 let pokeRoom = '';
 let inviteLink = '';
+/** Android の Chrome などは、追加の画面をこちらから出せる */
+let installer: (Event & { prompt(): Promise<unknown> }) | null = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e as typeof installer; });
 function openPoke(groupId: string, to: string) {
   const g = view.groups.find(x => x.id === groupId)!, said = g.pokes.filter(p => p.today && p.from === view.me.id && p.to === to).map(p => p.line);
   pokeRoom = groupId;
@@ -447,6 +450,12 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   'new-group': () => modal(`<h2>グループを作る</h2><form data-form="group" class="line"><label class="sr" for="gname">グループの名前</label><input id="gname" placeholder="グループの名前" maxlength="${CONFIG.limits.groupName}"><button class="hot">作る</button></form><p class="hint">${remote ? '作ったら、チームの画面から仲間を呼べます。' : 'いまは1人で始まります。友だちの招待は、サーバーにつないだ後に使えます。'}</p><button data-do="close">やめる</button>`),
   close: closeModal,
   logout: () => logout(),
+  install: async () => {
+    if (installer) { await installer.prompt(); installer = null; return; }
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+    modal(`<h2>ホーム画面に追加</h2><p>${ios ? 'Safari の<b>共有ボタン</b>を押して、<b>「ホーム画面に追加」</b>を選ぶ。' : 'ブラウザの<b>メニュー</b>を開いて、<b>「ホーム画面に追加」</b>か「アプリをインストール」を選ぶ。'}</p>
+      ${ios ? `<p class="hint">ホーム画面版は Safari と保存場所が別です。${remote ? 'もう一度ログインすると続きから遊べます。' : '今の試作データは引き継がれず、最初からになります。'}</p>` : ''}<button data-do="close" class="hot">OK</button>`);
+  },
   invite: () => once('invite', async () => {
     const r = await send({ type: 'group.invite', groupId: room! }); if (r?.type !== 'invite') return;
     // LINE の中のブラウザでは Google ログインができないので、外のブラウザで開かせる

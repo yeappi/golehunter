@@ -1,0 +1,10 @@
+{
+  "name": "golehunter", "short_name": "golehunter", "lang": "ja",
+  "id": "/", "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
+  "background_color": "#100d0e", "theme_color": "#100d0e",
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
