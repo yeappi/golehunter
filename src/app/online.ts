@@ -10,14 +10,14 @@ import { newId } from './find.js';
 export type Request = { type: 'view' } | { type: 'command'; cmd: Command } | { type: 'signup'; name: string; code?: string };
 export type Answer = { needSignup: true } | { ok: true; result: Result; view: AppView } | { ok: false; reason: string; view?: AppView };
 /** 画面から送ってよい操作。これ以外は受け付けない */
-const KNOWN: Record<Command['type'], true> = { 'profile.rename': true, 'goal.set': true, 'group.create': true, 'group.invite': true, 'group.join': true,
+const KNOWN: Record<Command['type'], true> = { 'profile.rename': true, 'goal.set': true, 'group.create': true, 'group.invite': true, 'group.join': true, 'group.leave': true, 'vote.start': true, 'vote.agree': true,
   'record.add': true, 'record.share': true, 'record.delete': true, 'message.send': true, 'message.react': true, 'like.toggle': true, 'member.poke': true,
   'quest.attack': true, 'quest.bet': true, 'strong.approve': true, 'quest.next': true, 'gacha.draw': true, 'item.merge': true, 'item.use': true, 'tab.read': true, 'notice.read': true };
 const BROKEN = 'うまく送れませんでした';
 /** 数で来るはずの欄に、ほかの型が混ざっていないか。画面を通さず直接送られた時に備える */
 function wellFormed(c: Record<string, unknown>): boolean {
   const num = (v: unknown) => v === undefined || v === null || Number.isFinite(v);
-  const texts = ['name', 'text', 'groupId', 'recordId', 'messageId', 'reaction', 'to', 're', 'code', 'itemId', 'strongId', 'kind', 'tab'];
+  const texts = ['name', 'text', 'groupId', 'recordId', 'messageId', 'reaction', 'to', 're', 'code', 'itemId', 'strongId', 'voteId', 'kind', 'tab'];
   if (!num(c['line']) || !num(c['grade']) || !num(c['kg']) || texts.some(k => c[k] !== undefined && typeof c[k] !== 'string')) return false;
   if (c['type'] === 'member.poke' && !Number.isInteger(c['line'])) return false;
   if (c['type'] !== 'record.add') return true;

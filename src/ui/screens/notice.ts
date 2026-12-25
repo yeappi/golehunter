@@ -12,6 +12,8 @@ const parts = (n: NoticeView): [face: string, title: string, text: string] => {
       s.status === 'fired' ? `${s.total}ダメージ` : s.status === 'missed' ? `${esc(n.waited)}の承認待ちだった` : s.todo ? `あと${s.left}人。承認しよう` : `承認ずみ。あと${s.left}人`]; }
   if (n.kind === 'heal') return [avatar(n.from), `${esc(n.from.name)}から 力 +${n.n}`, n.later ? '枕元に置いてある。今日のうちに記録すると受け取れる' : 'もう殴れる'];
   if (n.kind === 'gift') return [avatar(n.from), `${esc(n.from.name)}の置き土産`, '次の攻撃は、最低でも「強」'];
+  if (n.kind === 'vote') return [avatar(n.from), n.vote.onMe ? 'あなたの追放投票が始まった' : `${esc(n.vote.target.name)}の追放投票`, `賛成 ${n.vote.yes} / ${n.vote.need}`];
+  if (n.kind === 'kicked') return [`<span class="foe-face">${icon.people}</span>`, '追放された', 'チームの過半数が賛成した'];
   if (n.kind === 'team') return [`<span class="foe-face gold">${icon.ticket}</span>`, 'みんなのサブクエスト達成', 'ガチャ券を1枚もらった'];
   if (n.kind === 'expire') return [`<span class="foe-face gold">${icon.bag}</span>`, 'アイテムが今夜で消える', `${esc(n.text)}。使うか、合成しよう`];
   if (n.kind !== 'report') return [`${avatar(n.from)}<i>${n.kind === 'like' ? icon.heart : ''}</i>`, `${esc(n.from.name)}が${n.kind === 'like' ? 'いいね' : `「${esc(n.reaction)}」`}`, esc(n.text)];
@@ -22,6 +24,6 @@ const parts = (n: NoticeView): [face: string, title: string, text: string] => {
 /** since より後に届いたものを光らせる。押すと、その場所へ移る */
 export const noticeBody = (v: AppView, since: number) => v.notices.length ? `<div class="notices">${byDay(v.notices, n => dayKey(n.at), v.today, n => {
   const [face, title, text] = parts(n);
-  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' || n.kind === 'mention' && !n.reply || n.kind === 'team' || n.kind === 'heal' && n.later ? 'record' : n.kind === 'report' || n.kind === 'expire' || n.kind === 'strong' || n.kind === 'heal' || n.kind === 'gift' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
+  return `<button class="notice ${n.at > since ? 'new' : ''} ${n.kind === 'report' ? `is-${n.report.kind}` : `is-${n.kind}`}" data-do="${n.kind === 'poke' || n.kind === 'mention' && !n.reply || n.kind === 'team' || n.kind === 'heal' && n.later ? 'record' : n.kind === 'report' || n.kind === 'expire' || n.kind === 'strong' || n.kind === 'heal' || n.kind === 'gift' || n.kind === 'kicked' ? 'enter' : 'talk'}" data-value="battle" data-id="${n.groupId}">
     <span class="face">${face}</span><span class="talk"><b>${title}</b><small>${text}</small><small class="where">${esc(n.groupName)}・${time(n.at)}</small></span></button>`;
 })}</div>` : '<div class="empty"><p>まだ何も届いていません。いいねや敵の動きが、ここに届きます。</p></div>';

@@ -4,7 +4,7 @@ import { cardOf, missedShare, rollAp, type TaskId } from '../domain/cards.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { itemDays, isGraded, lastDay, mergeable, rollPrize, succeeds, type Item, type Wallet } from '../domain/items.js';
 import { extraOf, handOf, isRare, nextBet, die, roll, throwDice, type Extra, type Throw } from '../domain/dice.js';
-import { approvalsFor, damaged, daysLeft, isGuarded, newQuest, pickPlace, resultOf, settle, strongAttack, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
+import { approvalsFor, damaged, daysLeft, isGuarded, newQuest, pickPlace, powerOf, resized, resultOf, settle, strongAttack, swapEnemy, type AttackResult, type EnemyTurn, type Quest } from '../domain/quest.js';
 import { problemOf, type RecordInput } from '../domain/records.js';
 import { between, type Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
@@ -51,6 +51,10 @@ export interface Poke { id: string; groupId: string; from: string; to: string; l
 /** 偶然出た承認攻撃。ok がそろうと発動する。gone は承認を待つ間に戦いが終わったもの */
 export interface Strong { id: string; groupId: string; questId: string; userId: string; day: string; at: number; need: number; ok: string[];
   status: 'wait' | 'fired' | 'missed' | 'gone'; endAt: number | null; total: number; waited: string[] }   // waited: 不発の時、承認していなかった人
+/** 追放投票。本人以外の過半数が賛成すると追放。gone は、終わる前に本人が抜けたもの */
+export interface Vote { id: string; groupId: string; from: string; to: string; at: number; until: number; ok: string[]; status: 'open' | 'kicked' | 'failed' | 'gone' }
+/** チームから出た記録。会話に流し、追放なら本人にも知らせる */
+export interface Exit { id: string; groupId: string; groupName: string; userId: string; at: number; kicked: boolean }
 /** アイテムを使った記録。会話に流す */
 export interface Use { id: string; groupId: string; userId: string; questId: string; at: number; kind: ItemKind; grade: number | null; ok: boolean }
 export interface World {
@@ -66,7 +70,7 @@ export interface World {
   subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
   teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
-  invites?: Invite[];
+  invites?: Invite[]; votes?: Vote[]; exits?: Exit[];
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
@@ -97,7 +101,7 @@ export const missedOf = (w: World, groupId: string, day: string) => missedShare(
 export function startQuest(w: World, groupId: string, day: string, rng: Rng) {
   const members = w.members.filter(m => m.groupId === groupId).length;
   const last = questOf(w, groupId)?.place;
-  w.quests.push({ ...newQuest({ id: newId(w, 'q'), groupId }, members, day, rng), place: pickPlace(rng, last) });
+  w.quests.push({ ...newQuest({ id: newId(w, 'q'), groupId }, CONFIG.team.base, day, rng), power: powerOf(members), place: pickPlace(rng, last) });
 }
 
 function damageBy(w: World, questId: string, day: string | null) {
@@ -190,8 +194,9 @@ function dropBets(w: World, questId: string) {
 function closeBet(w: World, b: Bet, day: string, at: number): Attack {
   w.bets = w.bets.filter(x => x !== b);
   if (!b.now) memberOf(w, b.groupId, b.userId).spirit = true;
+  const size = b.now / (questOf(w, b.groupId)!.power ?? 1);   // 演出の強さは、人数ごとの攻撃力を抜いて決める
   return land(w, b.groupId, b.userId, day, at, b.won < 0 ? { ...b.result, tier: 0, level: 0, kind: 'miss', hits: [], total: 0, bet: -1 }
-    : b.won ? { ...b.result, tier: b.now >= 80 ? 4 : b.now >= 36 ? 3 : 2, level: b.now >= 80 ? 5 : b.now >= 36 ? 4 : 3, kind: b.now >= 36 ? 'crit' : 'heavy', hits: [b.now], total: b.now, bet: b.won } : { ...b.result, bet: 0 });
+    : b.won ? { ...b.result, tier: size >= 80 ? 4 : size >= 36 ? 3 : 2, level: size >= 80 ? 5 : size >= 36 ? 4 : 3, kind: size >= 36 ? 'crit' : 'heavy', hits: [b.now], total: b.now, bet: b.won } : { ...b.result, bet: 0 });
 }
 /** 決めないまま閉じた倍プッシュは、今の威力で当てる */
 function closeOldBets(w: World, now: number) { for (const b of [...w.bets]) if (w.bets.includes(b) && now - b.at >= CONFIG.dice.bet.waitMs) closeBet(w, b, dayKey(b.at), b.at + CONFIG.dice.bet.waitMs); }
@@ -277,7 +282,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
     trim(w, today);
   }
   if (now > w.advancedAt) { between(w, w.advancedAt, now); w.advancedAt = now; }
-  closeOldBets(w, now);
+  closeOldBets(w, now); closeVotes(w, now);
   for (const u of w.users) { dealSubs(w, u.id, dayKey(now)); claimSubs(w, u.id, now, dayKey(now), rng); }
 }
 
@@ -295,7 +300,7 @@ function trim(w: World, today: string) {
   w.quests = w.quests.slice(-60); w.reports = w.reports.slice(-60); w.messages = w.messages.slice(-600); w.notices = w.notices.slice(-300); w.pokes = w.pokes.slice(-300);
 }
 
-/** 招待で参加する。まだ誰も攻撃していない敵は、増えた人数に合わせて作り直す */
+/** 招待で参加する。1人の攻撃力は、増えた人数に合わせて下がる */
 export function joinGroup(w: World, actor: string, code: string, now: number): string {
   const invite = w.invites?.find(i => i.code === code && i.until >= dayKey(now));
   if (!invite) throw new Rejected('この招待は使えません。もう一度送ってもらってね');
@@ -305,11 +310,49 @@ export function joinGroup(w: World, actor: string, code: string, now: number): s
   if (members.length >= CONFIG.groupMembers) throw new Rejected('このグループは満員です');
   w.members.push({ groupId, userId: actor, ap: 0, joinedAt: now });
   const q = questOf(w, groupId);
-  if (q?.status === 'active') {
-    const n = members.length + 1, maxHp = Math.round(q.maxHp * n / q.members);
-    w.quests[w.quests.indexOf(q)] = { ...q, members: n, maxHp, hp: Math.round(maxHp * q.hp / q.maxHp) };
-  }
+  if (q?.status === 'active') w.quests[w.quests.indexOf(q)] = resized(q, members.length + 1);
   return groupId;
+}
+
+// ---- 抜ける・追放 ----
+/** 追放に要る賛成の数。本人以外の過半数 */
+export const votesFor = (w: World, groupId: string) => Math.floor((w.members.filter(m => m.groupId === groupId).length - 1) / 2) + 1;
+/** チームから外す。残った人の攻撃力はその場で上がる。最後の1人が抜けたら、チームごと消す */
+function removeMember(w: World, groupId: string, userId: string, now: number, rng: Rng, kicked: boolean) {
+  const group = w.groups.find(g => g.id === groupId)!;
+  w.members = w.members.filter(m => m.groupId !== groupId || m.userId !== userId);
+  w.bets = w.bets.filter(b => b.groupId !== groupId || b.userId !== userId);
+  w.exits = [...(w.exits ?? []), { id: newId(w, 'e'), groupId, groupName: group.name, userId, at: now, kicked }].slice(-60);
+  const left = w.members.filter(m => m.groupId === groupId).length;
+  if (!left) {
+    const other = (x: { groupId: string }) => x.groupId !== groupId;
+    w.groups = w.groups.filter(g => g.id !== groupId);
+    w.quests = w.quests.filter(other); w.attacks = w.attacks.filter(other); w.reports = w.reports.filter(other); w.messages = w.messages.filter(other); w.likes = w.likes.filter(other);
+    w.pokes = w.pokes.filter(other); w.notices = w.notices.filter(other); w.uses = w.uses.filter(other); w.strongs = w.strongs.filter(other); w.tallies = w.tallies.filter(other);
+    w.invites = w.invites?.filter(other); w.votes = w.votes?.filter(other);
+    return;
+  }
+  if (kicked) w.invites = w.invites?.filter(i => i.groupId !== groupId);   // 前の招待リンクで戻れないようにする
+  const q = questOf(w, groupId);
+  if (q?.status === 'active') w.quests[w.quests.indexOf(q)] = { ...resized(q, left), ...(q.gifts ? { gifts: q.gifts.filter(g => g.to !== userId) } : {}) };
+  for (const s of w.strongs) if (s.groupId === groupId && s.status === 'wait') {
+    s.ok = s.ok.filter(u => u !== userId); s.need = Math.min(s.need, approvalsFor(left));
+    if (s.userId === userId || left < 2) { s.status = 'gone'; s.endAt = now; } else if (s.ok.length >= s.need) fireStrong(w, s, dayKey(now), now, rng);
+  }
+  for (const v of w.votes ?? []) if (v.groupId === groupId && v.status === 'open') { if (v.to === userId) v.status = kicked ? 'kicked' : 'gone'; else v.ok = v.ok.filter(u => u !== userId); }
+  for (const v of w.votes ?? []) if (v.groupId === groupId) countVote(w, v, now, rng);
+}
+/** 賛成がそろっていれば追放する */
+function countVote(w: World, v: Vote, now: number, rng: Rng) {
+  if (v.status === 'open' && v.ok.length && v.ok.length >= votesFor(w, v.groupId)) removeMember(w, v.groupId, v.to, now, rng, true);
+}
+function closeVotes(w: World, now: number) { for (const v of w.votes ?? []) if (v.status === 'open' && now >= v.until) v.status = 'failed'; }
+/** そろった承認攻撃を当てる */
+function fireStrong(w: World, s: Strong, day: string, now: number, rng: Rng): Attack {
+  s.status = 'fired'; s.endAt = now;
+  const a = land(w, s.groupId, s.userId, day, now, strongAttack(questOf(w, s.groupId)!, day, rng));
+  s.total = a.total;
+  return a;
 }
 
 /** 1つの操作を実行する。失敗したら例外で、呼び出し側は変更前の状態を使い続ける */
@@ -366,6 +409,25 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       const code = Array.from({ length: 12 }, () => letters[Math.floor(rng() * letters.length)]).join('');
       w.invites = [...live, { code, groupId: cmd.groupId, by: actor, until: addDays(day, CONFIG.inviteDays) }];
       return { type: 'invite', code };
+    }
+    case 'group.leave': memberOf(w, cmd.groupId, actor); removeMember(w, cmd.groupId, actor, now, rng, false); return done;
+    case 'vote.start': {
+      memberOf(w, cmd.groupId, actor); memberOf(w, cmd.groupId, cmd.to);
+      if (cmd.to === actor) throw new Rejected('自分は選べません');
+      if (w.votes?.some(v => v.groupId === cmd.groupId && v.to === cmd.to && v.status === 'open')) throw new Rejected('もう投票が始まっています');
+      const v: Vote = { id: newId(w, 'v'), groupId: cmd.groupId, from: actor, to: cmd.to, at: now, until: now + CONFIG.voteHours * 3600_000, ok: [actor], status: 'open' };
+      w.votes = [...(w.votes ?? []), v].slice(-60);
+      countVote(w, v, now, rng);
+      return done;
+    }
+    case 'vote.agree': {
+      const v = w.votes?.find(x => x.id === cmd.voteId); if (!v) throw new Rejected('投票が見つかりません');
+      memberOf(w, v.groupId, actor);
+      if (v.status !== 'open') throw new Rejected('この投票はもう終わっています');
+      if (v.to === actor) throw new Rejected('自分への投票には賛成できません');
+      if (v.ok.includes(actor)) throw new Rejected('もう賛成しています');
+      v.ok.push(actor); countVote(w, v, now, rng);
+      return done;
     }
     case 'group.join': return { type: 'group', groupId: joinGroup(w, actor, cmd.code, now) };
     case 'record.add': {
@@ -461,10 +523,7 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       if (s.ok.includes(actor)) throw new Rejected('もう承認しています');
       s.ok.push(actor);
       if (s.ok.length < s.need) return { type: 'approve', attack: null, hpBefore: q.hp };
-      s.status = 'fired'; s.endAt = now;
-      const a = land(w, s.groupId, s.userId, day, now, strongAttack(q, day, rng));
-      s.total = a.total;
-      return { type: 'approve', attack: a, hpBefore: q.hp };
+      return { type: 'approve', attack: fireStrong(w, s, day, now, rng), hpBefore: q.hp };
     }
     case 'quest.next': {
       memberOf(w, cmd.groupId, actor);

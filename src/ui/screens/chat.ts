@@ -1,4 +1,4 @@
-import type { FeedItem, GroupView, MessageView, PokeView, Raid, ReportView, StrongView } from '../../app/view.js';
+import type { ExitView, FeedItem, GroupView, MessageView, PokeView, Raid, ReportView, StrongView, VoteView } from '../../app/view.js';
 import type { Use } from '../../app/world.js';
 import { itemName } from '../../domain/items.js';
 import { CONFIG, ITEMS, REACTIONS } from '../../config.js';
@@ -7,7 +7,7 @@ import { KIND_LABEL } from '../../domain/records.js';
 import { avatar, byDay, esc, icon, time } from '../html.js';
 import { spriteSvg } from '../sprites.js';
 
-type Line = { at: number } & ({ msg: MessageView } | { use: Use } | { strong: StrongView } | { strong: StrongView; miss: true } | { recs: FeedItem[] } | { raid: Raid } | { end: ReportView } | { poke: PokeView });
+type Line = { at: number } & ({ msg: MessageView } | { use: Use } | { strong: StrongView } | { strong: StrongView; miss: true } | { recs: FeedItem[] } | { raid: Raid } | { end: ReportView } | { poke: PokeView } | { vote: VoteView } | { exit: ExitView });
 const GONE = { name: '退出した人', color: '#5a4a48' };
 
 /** 同じ人が続けて記録した分は、1件にまとめる。間に会話や攻撃が入ったら分ける */
@@ -23,7 +23,7 @@ function bundle(lines: Line[]) {
 export function chatBody(g: GroupView, me: string, today: string, openId: string | null, all = true): string {
   const who = (id: string) => g.members.find(x => x.id === id) ?? { id, ...GONE };
   const lines: Line[] = [...g.feed.map(rec => ({ at: rec.at, recs: [rec] })), ...g.raids.map(raid => ({ at: raid.at, raid }))];
-  if (all) lines.push(...g.messages.map(msg => ({ at: msg.at, msg })), ...g.uses.map(use => ({ at: use.at, use })), ...g.strongs.map(strong => ({ at: strong.at, strong })), ...g.strongs.filter(x => x.status === 'missed').map(strong => ({ at: strong.endAt!, strong, miss: true as const })), ...g.pokes.map(poke => ({ at: poke.at, poke })),
+  if (all) lines.push(...g.messages.map(msg => ({ at: msg.at, msg })), ...g.uses.map(use => ({ at: use.at, use })), ...g.strongs.map(strong => ({ at: strong.at, strong })), ...g.strongs.filter(x => x.status === 'missed').map(strong => ({ at: strong.endAt!, strong, miss: true as const })), ...g.pokes.map(poke => ({ at: poke.at, poke })), ...g.votes.map(vote => ({ at: vote.at, vote })), ...g.exits.map(exit => ({ at: exit.at, exit })),
     ...g.reports.filter(r => r.kind !== 'day').map(end => ({ at: end.at, end })));
   lines.sort((a, b) => all ? a.at - b.at : b.at - a.at);
   if (all) bundle(lines);
@@ -48,6 +48,10 @@ export function chatBody(g: GroupView, me: string, today: string, openId: string
       if ('miss' in l) return act(s.userId, l.at, '承認攻撃', `不発…　${names(s.waited)}の承認待ちだった`, '', 'strong-miss');
       const left = s.status === 'wait' ? `承認待ち。<b>あと${s.left}人</b>` : s.status === 'fired' ? `<b>${s.total}</b>ダメージ！（承認 ${names(s.ok)}）` : '時間切れ';
       return act(s.userId, l.at, '承認攻撃', left, s.todo ? `<button class="approve hot" data-do="approve" data-id="${s.id}">承認</button>` : '', `strong-line is-${s.status}`, 'が引いた！'); }
+    if ('vote' in l) { const v = l.vote, name = v.onMe ? 'あなた' : esc(v.target.name);
+      const state = v.status === 'open' ? `<b>賛成 ${v.yes} / ${v.need}</b>` : v.status === 'kicked' ? '可決' : v.status === 'failed' ? '時間切れで否決' : '本人が抜けた';
+      return act(v.from, l.at, '追放投票', `${name}を追放する？　${state}`, v.todo ? `<button class="approve hot" data-do="vote-agree" data-id="${v.id}">賛成</button>` : '', 'poke'); }
+    if ('exit' in l) return `<div class="act poke">${avatar(l.exit.user)}<p><b>${esc(l.exit.user.name)}</b><span class="tag">${l.exit.kicked ? '追放' : '脱退'}</span><time>${time(l.at)}</time><span>${l.exit.kicked ? '追放された' : 'チームを抜けた'}。残った人の攻撃力が上がった</span></p></div>`;
     if ('use' in l) return act(l.use.userId, l.at, 'アイテム', `${itemName(l.use)}を使った……${l.use.ok ? `<b>成功！</b>${ITEMS[l.use.kind].done}` : '失敗'}`, '', `use ${l.use.ok ? 'ok-use' : ''}`);
     if ('end' in l) return `<div class="act end is-${l.end.kind}">${spriteSvg(l.end.enemyId, 2)}<p><b>${esc(l.end.enemyName)}${l.end.kind === 'won' ? 'を倒した！' : 'に逃げられた'}</b>${l.end.mvp.length ? `<span>MVP ${l.end.mvp.map(id => esc(who(id).name)).join('・')}</span>` : ''}${l.end.culprits.length ? `<span class="guilty">戦犯 ${l.end.culprits.map(esc).join('・')}</span>` : ''}</p></div>`;
     const heart = (f: FeedItem) => f.mine ? (f.likes ? `<span class="like still" aria-label="いいね ${f.likes}">${icon.heart}${f.likes}</span>` : '')

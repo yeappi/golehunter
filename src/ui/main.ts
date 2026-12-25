@@ -61,6 +61,8 @@ const draft = (k: string) => drafts.get(k) ?? '';
 
 /** 新しい画面データを受け取る。達成したサブクエストは、前との差から見つける */
 function take(next: AppView) {
+  // 開いているチームから外れた。どの演出の途中でも安全に戻れるよう、読み込み直す
+  if (room && !next.groups.some(g => g.id === room)) { location.reload(); return; }
   if (next.today === view.today) for (const g of next.groups) for (const sub of g.subs)
     if (sub.got !== null && view.groups.find(x => x.id === g.id)?.subs.find(x => x.id === sub.id)?.got == null) gains.push({ groupId: g.id, sub });
   view = next;
@@ -363,6 +365,8 @@ async function toMission(g: GroupView, id: SubView['id']) {
 }
 function needAp() { toast('力が足りない。先に記録しよう'); $('body').scrollTo({ top: 0, behavior: 'smooth' }); }
 function openMemo(kind: SlideKind) { memoOpen = kind; render(); const el = document.getElementById(`memo-${kind}`); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'nearest' }); }
+/** 賛成した後。追放が決まっていれば、それを知らせる */
+function told(to: string, name: string) { render(); toast(group().members.some(m => m.id === to) ? '賛成した' : `${esc(name)}を追放した`); }
 let pokeRoom = '';
 let inviteLink = '';
 /** Android の Chrome などは、追加の画面をこちらから出せる */
@@ -449,6 +453,11 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   hungry: v => { $('sheet').innerHTML = `<h2>${v ? 'じゃあ、おなかすいてるね。食べよう' : '別のものが食べたいのかも'}</h2><p class="hint">${v ? '好きなものでOK。' : '食べても、あとにしても大丈夫。'}ここで答えたことは記録に残りません。</p><button data-do="close" class="hot">OK</button>`; },
   'new-group': () => modal(`<h2>グループを作る</h2><form data-form="group" class="line"><label class="sr" for="gname">グループの名前</label><input id="gname" placeholder="グループの名前" maxlength="${CONFIG.limits.groupName}"><button class="hot">作る</button></form><p class="hint">${remote ? '作ったら、チームの画面から仲間を呼べます。' : 'いまは1人で始まります。友だちの招待は、サーバーにつないだ後に使えます。'}</p><button data-do="close">やめる</button>`),
   close: closeModal,
+  vote: (_, id) => modal(`<h2>${esc(group().members.find(m => m.id === id)!.name)}を追放投票にかける？</h2><p class="hint">本人以外の過半数が賛成すると追放。${CONFIG.voteHours}時間で締め切り。会話に流れて、本人にも見えます。</p><button class="hot" data-do="vote-start" data-id="${id}">投票を始める</button><button data-do="close">やめる</button>`),
+  'vote-start': (_, id) => once('vote', async () => { closeModal(); const name = group().members.find(m => m.id === id)!.name; if (await send({ type: 'vote.start', groupId: room!, to: id })) told(id, name); }),
+  'vote-agree': (_, id) => once('vote', async () => { const v = group().votes.find(x => x.id === id)!; if (await send({ type: 'vote.agree', voteId: id })) told(v.to, v.target.name); else render(); }),
+  leave: () => modal(`<h2>${esc(group().name)}を抜ける？</h2><p class="hint">${group().members.length > 1 ? 'このチームで溜めた力は消えます。戻るには、もう一度招待してもらう必要があります。' : '最後の1人なので、チームごと消えます。元には戻せません。'}</p><button class="hot" data-do="leave-sure">抜ける</button><button data-do="close">やめる</button>`),
+  'leave-sure': () => once('leave', () => send({ type: 'group.leave', groupId: room! })),
   logout: () => logout(),
   install: async () => {
     if (installer) { await installer.prompt(); installer = null; return; }

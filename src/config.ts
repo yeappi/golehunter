@@ -53,7 +53,9 @@ export const CONFIG = {
   gacha: { cost: 100, grades: [55, 25, 8] as const, brk: 7, swap: 3, seal: 2 },
   item: { days: 7, rates: [0.05, 0.2, 0.5] as const, mergeFrom: 3 },
   groupSlots: 3,
-  groupMembers: 8, inviteDays: 7,
+  groupMembers: 8, inviteDays: 7, voteHours: 24,
+  // 敵の体力は何人でも base 人分。かわりに1人の攻撃力を人数で変える（1人、2人…8人）。人が多いほど、全員でやれば有利
+  team: { base: 4, power: [6.5, 2.3, 1.4, 1, 0.8, 0.62, 0.52, 0.44] as const },
   limits: { message: 500, meal: 500, memo: 60, name: 12, groupName: 16, goal: 40, minutes: 1440, kgMin: 20, kgMax: 300 },
 };
 
@@ -114,7 +116,7 @@ export type EnemyAction = 'heal10' | 'heal20' | 'guard' | 'cutDay';
 export interface EnemyDef {
   id: string; name: string; appear: number; days: number;
   stars: number;                           // クエストカードに出す手ごわさの目安
-  hp: number;                              // 1人あたり
+  hp: number;                              // team.base 人で割った、1人あたり
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [

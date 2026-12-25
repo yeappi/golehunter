@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Command, Result } from '../src/app/commands';
 import { viewFor } from '../src/app/view';
 import { advance, apply, emptyWorld, questOf, startQuest, upgrade, type World } from '../src/app/world';
+import { CONFIG } from '../src/config';
 import { LocalBackend } from '../src/data/local/backend';
 import { soloSubs, teamSub } from '../src/app/subs';
 import { DAY_MS, addDays } from '../src/domain/day';
@@ -24,6 +25,7 @@ beforeEach(() => {
   w.groups = [{ id: 'g1', name: '1', createdDay: '2026-12-24' }, { id: 'g2', name: '2', createdDay: '2026-12-24' }];
   w.members = [['g1', 'a'], ['g1', 'b'], ['g2', 'a'], ['g2', 'c']].map(([groupId, userId]) => ({ groupId: groupId!, userId: userId!, ap: 0, joinedAt: 0 }));
   for (const g of w.groups) startQuest(w, g.id, '2026-12-24', low);
+  for (const q of w.quests) q.power = 1;   // 人数の補正は別に試すので、ここでは1倍
 });
 
 describe('記録とAP', () => {
@@ -416,5 +418,48 @@ describe('ブラウザ内の仮サーバー', () => {
     const s = store(); let now = NOW;
     const b = new LocalBackend(s, Math.random, () => now); await b.view(); now += 60 * DAY_MS;
     expect((await b.view()).groups.length).toBe(2);
+  });
+});
+
+describe('人数と攻撃力、追放投票', () => {
+  const add = (...ids: string[]) => { for (const id of ids) { if (!w.users.some(u => u.id === id)) w.users.push({ id, name: id, color: '#fff' }); w.members.push({ groupId: 'g1', userId: id, ap: 0, joinedAt: 0 }); } };
+  const inTeam = (id: string) => w.members.some(m => m.groupId === 'g1' && m.userId === id);
+  const start = (who: string, to: string, at = NOW) => { run(who, { type: 'vote.start', groupId: 'g1', to }, at); return w.votes!.at(-1)!; };
+  test('敵の体力は人数で変わらず、攻撃力が変わる（人が多いほど勝ちやすいことは sim.ts で見る）', () => {
+    const hp = questOf(w, 'g1')!.maxHp; add('c', 'd'); w.quests = []; startQuest(w, 'g1', '2026-12-24', low);
+    expect(questOf(w, 'g1')!).toMatchObject({ maxHp: hp, power: 1 });
+    const power = [...CONFIG.team.power]; expect(power.length).toBe(CONFIG.groupMembers); expect(power).toEqual([...power].sort((a, b) => b - a));
+    questOf(w, 'g1')!.power = 2.3; run('a', meal()); const r = run('a', { type: 'quest.attack', groupId: 'g1' }) as Extract<Result, { type: 'attack' }>;
+    expect(questOf(w, 'g1')!.hp).toBe(hp - r.attack.total);
+  });
+  test('本人以外の過半数で追放。記録していてもいなくてもよい。残った人の攻撃力が上がる', () => {
+    add('c', 'd'); run('b', meal()); const v = start('a', 'b');
+    expect(() => run('b', { type: 'vote.agree', voteId: v.id })).toThrow(); expect(() => run('a', { type: 'vote.agree', voteId: v.id })).toThrow(); expect(() => start('c', 'b')).toThrow();
+    expect(viewFor(w, 'b', NOW).groups[0]!.votes[0]).toMatchObject({ yes: 1, need: 2, onMe: true, todo: false });
+    expect(viewFor(w, 'b', NOW).groups[0]!.votes[0]).not.toHaveProperty('ok');
+    run('c', { type: 'group.invite', groupId: 'g1' }); expect(inTeam('b')).toBe(true);
+    run('c', { type: 'vote.agree', voteId: v.id });
+    expect([inTeam('b'), v.status, questOf(w, 'g1')!.power, w.invites]).toEqual([false, 'kicked', 1.4, []]);
+    expect(viewFor(w, 'b', NOW).groups).toEqual([]); expect(viewFor(w, 'b', NOW).notices[0]).toMatchObject({ kind: 'kicked', groupName: '1' });
+    expect(viewFor(w, 'a', NOW).groups[0]!.exits[0]).toMatchObject({ kicked: true, user: { id: 'b' } });
+    advance(w, NOW + 5 * DAY_MS, low);
+  });
+  test('24時間で締め切り。よそのチームの人は投票できない', () => {
+    add('c', 'd', 'e'); w.users.push({ id: 'x', name: 'x', color: '#fff' }); const v = start('a', 'b');
+    expect(() => run('x', { type: 'vote.agree', voteId: v.id })).toThrow(); expect(() => run('x', { type: 'vote.start', groupId: 'g1', to: 'a' })).toThrow(); expect(() => start('a', 'a')).toThrow();
+    advance(w, NOW + DAY_MS, low); expect([v.status, inTeam('b')]).toEqual(['failed', true]);
+    expect(() => run('c', { type: 'vote.agree', voteId: v.id }, NOW + DAY_MS)).toThrow(); start('c', 'b', NOW + DAY_MS);
+  });
+  test('抜けると、待っていた投票と承認攻撃も人数に合わせ直す。二重に送っても1回', () => {
+    add('c', 'd', 'e'); const v = start('a', 'b');   // 5人。4人のうち3人の賛成が要る
+    run('c', { type: 'vote.agree', voteId: v.id }); expect(inTeam('b')).toBe(true);
+    run('d', { type: 'group.leave', groupId: 'g1' }, NOW, 'bye'); run('d', { type: 'group.leave', groupId: 'g1' }, NOW, 'bye');
+    expect([inTeam('b'), w.members.filter(m => m.groupId === 'g1').length, w.exits!.length]).toEqual([false, 3, 2]);
+  });
+  test('最後の1人が抜けたらチームごと消える。前の版の戦いは体力を合わせる', () => {
+    const q = questOf(w, 'g1')!; delete q.power; Object.assign(q, { members: 2, maxHp: 1000, hp: 500 });
+    run('b', { type: 'group.leave', groupId: 'g1' }); expect(questOf(w, 'g1')).toMatchObject({ members: 1, maxHp: 500, hp: 250 });
+    run('a', { type: 'group.leave', groupId: 'g1' }); expect([w.groups.map(g => g.id), questOf(w, 'g1')]).toEqual([['g2'], null]);
+    expect(viewFor(w, 'a', NOW).groups.length).toBe(1); advance(w, NOW + 3 * DAY_MS, low);
   });
 });

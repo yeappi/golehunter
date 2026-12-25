@@ -10,6 +10,9 @@ export type Command = { id: string } & (
   | { type: 'group.create'; name: string }
   | { type: 'group.invite'; groupId: string }
   | { type: 'group.join'; code: string }
+  | { type: 'group.leave'; groupId: string }
+  | { type: 'vote.start'; groupId: string; to: string }   // 追放投票。始めた人は賛成に入る
+  | { type: 'vote.agree'; voteId: string }
   | { type: 'record.add'; input: RecordInput }
   | { type: 'record.share'; recordId: string; shared: boolean }
   | { type: 'record.delete'; recordId: string }

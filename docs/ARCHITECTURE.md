@@ -33,7 +33,8 @@ config.ts 数値と一覧
 - 起動時に `GET /api/command` を見る。Vercel に `SUPABASE_SERVICE_ROLE_KEY` があり、Supabase の Google ログインが有効なら本物のサーバー、そうでなければ今までどおりブラウザ内の仮サーバー（仮の仲間）で動く。
 - ログインは `data/remote/auth.ts`（PKCE、ライブラリなし）。`api/command.ts` が確かめて、`app/online.ts` で同じルールを通す。
 - 保存は pachilife の Supabase の `golehunter.state`（ゲーム全体を1行）。版の番号が変わっていたら読み直してやり直す。表は直接読めず、`public.golehunter_load / golehunter_save` を service_role だけが呼べる。
-- 招待は `?join=合言葉`（7日間、1チーム8人まで）。参加した時、戦っている敵の体力は人数に合わせて増える。
+- 招待は `?join=合言葉`（7日間、1チーム8人まで）。人数が変わると、戦っている敵の `power`（1人の攻撃力）がその場で変わる。
+- 抜ける・追放は `world.ts` の `removeMember` に集めた。待っている承認攻撃と投票も、残った人数に合わせ直す。開いているチームから外れた画面は、読み込み直して入口に戻る。
 - 画面は15秒ごとと、アプリに戻った時に取り直す。`version.json` が変わっていたら、手が空いている時に読み込み直す。版の違う操作はサーバーが断る。
 - **未確認**: 実機の Google ログイン（iPhone のホーム画面版を含む）、本番の Vercel 上での動作、pachilife のバックアップにこの表が含まれること。
 

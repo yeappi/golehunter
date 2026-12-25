@@ -25,5 +25,5 @@ export function questList(v: AppView): string {
     const who = r.kind === 'won' ? (r.mvps.length ? `MVP ${r.mvps.join('・')}` : '') : r.culprits.length ? `戦犯 ${r.culprits.join('・')}` : r.slept ? '戦犯なし' : '';
     return `<button class="old" data-do="report" data-id="${r.id}" data-value="${r.groupId}"><span class="paper">${spriteSvg(r.enemyId, 2)}<b>${esc(r.enemyName)}</b><small>${esc(who)}</small><small class="when">${esc(r.groupName)}・${dayLabel(r.day, v.today)}</small>${stamp(r.kind)}</span></button>`;
   }).join('');
-  return `<div class="board"><div class="quests">${cards}</div>${past ? `<h2>終わった戦い</h2><div class="olds">${past}</div>` : ''}</div>`;
+  return `<div class="board">${cards ? `<div class="quests">${cards}</div>` : '<div class="empty"><p>チームに入っていません</p><button class="hot" data-do="new-group">チームを作る</button></div>'}${past ? `<h2>終わった戦い</h2><div class="olds">${past}</div>` : ''}</div>`;
 }

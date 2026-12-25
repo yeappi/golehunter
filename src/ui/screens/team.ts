@@ -26,10 +26,17 @@ export function teamBody(v: AppView, g: GroupView, canInvite = false): string {
       ${item('history', c.won + c.lost ? `${c.won}勝 ${c.lost}敗` : 'まだ決着はありません')}</div>${canInvite ? '<button class="hot invite" data-do="invite">仲間を呼ぶ</button>' : ''}</div>`;
 }
 
+/** 自分の欄は抜けるボタン、仲間の欄は追放投票 */
+function kickHtml(v: AppView, g: GroupView, id: string): string {
+  if (id === v.me.id) return '<button class="kick" data-do="leave">チームを抜ける</button>';
+  const open = g.votes.find(x => x.to === id && x.status === 'open');
+  return !open ? `<button class="kick" data-do="vote" data-id="${id}">追放投票</button>` : open.todo ? `<button class="kick on" data-do="vote-agree" data-id="${open.id}">追放に賛成（${open.yes} / ${open.need}）</button>`
+    : `<p class="kick on">追放投票中　賛成 ${open.yes} / ${open.need}</p>`;
+}
 export const membersBody = (v: AppView, g: GroupView) => `<div class="people">${[...g.members].sort((a, b) => Number(a.active) - Number(b.active) || b.damageAll - a.damageAll).map(m => `<section>
   <div class="top">${avatar(m, m.active ? '' : 'zzz')}<span><b>${esc(m.name)}</b><small class="${m.active ? 'up' : ''}">${m.active ? '今日は起きてる' : '今日はまだ寝てる'}</small></span>
     ${m.active ? '' : m.id === v.me.id ? '<button class="hot" data-do="record">記録する</button>' : `<button class="hot" data-do="poke" data-id="${m.id}">煽る</button>`}</div>
-  <div class="facts"><div><b>${m.damageQuest}</b><small>今回</small></div><div><b>${m.damageAll}</b><small>通算</small></div><div><b>${m.mvp}</b><small>MVP</small></div><div class="${m.guilty ? 'bad' : ''}"><b>${m.guilty}</b><small>戦犯</small></div></div></section>`).join('')}</div>`;
+  <div class="facts"><div><b>${m.damageQuest}</b><small>今回</small></div><div><b>${m.damageAll}</b><small>通算</small></div><div><b>${m.mvp}</b><small>MVP</small></div><div class="${m.guilty ? 'bad' : ''}"><b>${m.guilty}</b><small>戦犯</small></div></div>${kickHtml(v, g, m.id)}</section>`).join('')}</div>`;
 
 export function historyBody(v: AppView, g: GroupView): string {
   const c = v.career.groups.find(x => x.id === g.id)!, list = g.reports.filter(r => r.kind !== 'day').reverse().slice(0, 15);

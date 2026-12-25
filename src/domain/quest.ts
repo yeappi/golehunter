@@ -5,7 +5,8 @@ import { between, pickWeighted, type Rng } from './rng.js';
 
 export interface Quest {
   id: string; groupId: string; enemyId: string;
-  members: number;                // 開始時の人数。HPと目安はこの人数で固定する
+  members: number;                // 体力と回復量を何人分にするか。今は常に CONFIG.team.base（前の版の戦いは、開始時の人数）
+  power?: number;                 // 1人の攻撃力。人数が変わると変わる。前の版の戦いにはなく、1倍
   startDay: string; days: number; maxHp: number; hp: number;
   status: 'active' | 'won' | 'lost';
   endedDay: string | null;
@@ -39,6 +40,15 @@ export function newQuest(ids: { id: string; groupId: string }, members: number, 
     status: 'active', endedDay: null, processedDays: 0, guardUntil: 0, dayCuts: 0 };
 }
 
+/** 人数ごとの、1人の攻撃力 */
+export const powerOf = (members: number) => CONFIG.team.power[Math.min(Math.max(members, 1), CONFIG.team.power.length) - 1]!;
+/** 人数が変わった時。前の版の戦いは、攻撃力ではなく体力を人数に合わせる */
+export function resized(q: Quest, members: number): Quest {
+  if (q.power !== undefined) return { ...q, power: powerOf(members) };
+  const maxHp = Math.round(q.maxHp * members / q.members);
+  return { ...q, members, maxHp, hp: Math.max(1, Math.round(maxHp * q.hp / q.maxHp)) };
+}
+
 export const daysLeft = (q: Quest, today: string) => Math.max(0, q.days - diffDays(q.startDay, today));
 export const isGuarded = (q: Quest, today: string) => diffDays(q.startDay, today) < q.guardUntil;
 
@@ -52,7 +62,7 @@ export const gaugeParts = (enemy: EnemyDef) => Math.min(5, Math.max(2, Math.roun
 export const approvalsFor = (members: number) => Math.ceil((members - 1) * CONFIG.strong.need);
 /** 承認がそろった攻撃 */
 export function strongAttack(q: Quest, today: string, rng: Rng): AttackResult {
-  const guarded = isGuarded(q, today), total = Math.round(between(rng, CONFIG.strong.min, CONFIG.strong.max) * (guarded ? CONFIG.guard.damageRate : 1));
+  const guarded = isGuarded(q, today), total = Math.round(between(rng, CONFIG.strong.min, CONFIG.strong.max) * (q.power ?? 1) * (guarded ? CONFIG.guard.damageRate : 1));
   return { tier: 4, hits: [total], total, guarded, strong: true };
 }
 
@@ -62,9 +72,9 @@ export function swapEnemy(q: Quest, rng: Rng): Quest {
   return { ...q, enemyId: enemy.id, maxHp, hp: Math.max(1, Math.round(maxHp * q.hp / q.maxHp)), guardUntil: 0 };
 }
 
-/** 振った結果を、敵の防御を入れたダメージにする。突きは防御を無視する */
+/** 振った結果を、人数ごとの攻撃力と敵の防御を入れたダメージにする。突きは防御を無視し、一撃必殺は人数に関係なく体力の割合で効く */
 export function resultOf(q: Quest, today: string, t: Throw, mul = 1): AttackResult {
-  const guarded = isGuarded(q, today) && t.kind !== 'thrust', rate = mul * (guarded ? CONFIG.guard.damageRate : 1), hits = t.hits.map(h => Math.max(1, Math.round(h * rate)));
+  const guarded = isGuarded(q, today) && t.kind !== 'thrust', rate = mul * (t.kind === 'slay' ? 1 : q.power ?? 1) * (guarded ? CONFIG.guard.damageRate : 1), hits = t.hits.map(h => Math.max(1, Math.round(h * rate)));
   return { tier: Math.max(0, t.level - 1), hits, total: hits.reduce((a, b) => a + b, 0), guarded, dice: t.dice, level: t.level, kind: t.kind };
 }
 /** ダメージを敵に入れる */

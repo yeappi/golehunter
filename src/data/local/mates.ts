@@ -45,6 +45,14 @@ function approvalsOf(w: World): (Plan & { mate: string })[] {
   }));
 }
 
+/** 追放投票への賛成。数分で、だいたい3人に2人が賛成する */
+function votesOf(w: World): (Plan & { mate: string })[] {
+  return (w.votes ?? []).filter(v => v.status === 'open').flatMap(v => MATES.filter(m => m.id !== v.to && m.id !== v.from && groupsOf(w, m.id).includes(v.groupId)).flatMap(m => {
+    const r = seeded(`vote:${v.id}:${m.id}`);
+    return r() > 0.67 ? [] : [{ mate: m.id, at: v.at + 40_000 + r() * 200_000, id: `vote:${v.id}:${m.id}`, make: () => [{ type: 'vote.agree' as const, voteId: v.id }] }];
+  }));
+}
+
 /** その日の行動予定。同じ人・同じ日なら必ず同じになる */
 function planOf(m: Mate, day: string): Plan[] {
   const r = seeded(m.id + day), start = dayStart(day);
@@ -84,7 +92,7 @@ function planOf(m: Mate, day: string): Plan[] {
 }
 
 export function runMates(w: World, from: number, to: number, rng: Rng) {
-  const plans: (Plan & { mate: string })[] = [...wakesOf(w), ...approvalsOf(w)].filter(p => p.at > from && p.at <= to);
+  const plans: (Plan & { mate: string })[] = [...wakesOf(w), ...approvalsOf(w), ...votesOf(w)].filter(p => p.at > from && p.at <= to);
   for (let day = dayKey(from); day <= dayKey(to); day = addDays(day, 1))
     for (const m of MATES) if (w.users.some(u => u.id === m.id)) plans.push(...planOf(m, day).filter(p => p.at > from && p.at <= to).map(p => ({ ...p, mate: m.id })));
   for (const p of plans.sort((a, b) => a.at - b.at)) p.make(w).forEach((body, i) => {

@@ -1,4 +1,5 @@
 -- golehunter の土台。まだどの本番にも適用していない。
+-- 未反映: 1人の攻撃力（quests.power）、追放投票（votes）、抜けた記録（exits）。適用する前に足す。
 -- 方針: 画面からは「読む」だけ。書き込みはすべてサーバー側の関数が行う（AP・HPの改ざんと二重処理を防ぐ）。
 create schema if not exists golehunter;
 set search_path = golehunter;

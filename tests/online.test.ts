@@ -18,7 +18,7 @@ describe('本物のサーバー', () => {
     expect(code.length).toBe(12);
     ask('b', { type: 'signup', name: 'い', code });
     expect(w!.members.filter(m => m.groupId === g).map(m => m.userId)).toEqual(['a', 'b']);
-    expect(w!.quests[0]!.maxHp).toBe(hp * 2);
+    expect([w!.quests[0]!.maxHp, w!.quests[0]!.power]).toEqual([hp, 2.3]);
     expect(w!.groups.length).toBe(1);
   });
   test('使えない招待では登録しない。招待できるのは仲間だけ', () => {

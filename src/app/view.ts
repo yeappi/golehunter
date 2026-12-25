@@ -8,7 +8,7 @@ import { KIND_LABEL, publicText, type RecordKind } from '../domain/records.js';
 import { itemDays, itemName, type Item } from '../domain/items.js';
 import { walletOf } from './find.js';
 import { progress, replyTo, sleeperOf, soloSubs, teamKey, teamSub } from './subs.js';
-import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type User, type World } from './world.js';
+import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type Exit, type User, type Vote, type World, votesFor } from './world.js';
 
 export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
@@ -16,6 +16,9 @@ export interface PokeView { id: string; from: string; to: string; at: number; li
 export interface SubView { id: SubId; team: boolean; now: number; need: number; got: number | null }
 /** 承認攻撃。todo: じぶんの承認を待っている */
 export interface StrongView extends Strong { left: number; mine: boolean; todo: boolean }
+/** 追放投票。だれが賛成したかは出さず、数だけ渡す。todo: じぶんがまだ賛成していない */
+export interface VoteView extends Omit<Vote, 'ok'> { target: User; yes: number; need: number; todo: boolean; onMe: boolean }
+export interface ExitView extends Exit { user: User }
 /** 会話の1件。about は返事をした記録の、見せてよい文章 */
 export interface MessageView extends Message { about: string | null }
 /** 続けて行った攻撃をまとめたもの */
@@ -37,12 +40,14 @@ export interface GroupView {
   quest: QuestView | null; attacks: Attack[]; reports: ReportView[];
   unread: Record<'battle' | 'chat', number> & { moved: boolean };   // moved: 会話以外に、新しい記録がある
   battleReadAt: number;
+  votes: VoteView[]; exits: ExitView[];
 }
 export type NoticeView = { id: string; at: number; groupId: string; groupName: string } & (
   | { kind: 'like' | 'react' | 'poke'; from: User; text: string; reaction: string }
   | { kind: 'mention'; from: User; text: string; reply: boolean }
   | { kind: 'strong'; from: User; strong: StrongView; waited: string }
   | { kind: 'heal'; from: User; n: number; later: boolean } | { kind: 'gift'; from: User }
+  | { kind: 'vote'; from: User; vote: VoteView } | { kind: 'kicked' }
   | { kind: 'expire'; text: string } | { kind: 'team' }
   | { kind: 'report'; report: ReportView });
 export interface CareerView {
@@ -111,7 +116,9 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     const fresh = (list: { at: number; userId?: string }[], c: ReadId) => list.filter(x => x.at > readAt(c) && x.userId !== userId).length;
     const strongs = w.strongs.filter(s => s.groupId === g.id && s.status !== 'gone' && s.at >= joinedAt).map((s): StrongView => ({ ...s, left: Math.max(0, s.need - s.ok.length), mine: s.userId === userId, todo: s.status === 'wait' && s.userId !== userId && !s.ok.includes(userId) }));
     const strong = strongs.find(s => s.status === 'wait') ?? null;
+    const votes = (w.votes ?? []).filter(v => v.groupId === g.id && v.at >= joinedAt).map(({ ok, ...v }): VoteView => ({ ...v, target: userOf(v.to), yes: ok.length, need: votesFor(w, g.id), todo: v.status === 'open' && v.to !== userId && !ok.includes(userId), onMe: v.to === userId }));
     return {
+      votes, exits: (w.exits ?? []).filter(e => e.groupId === g.id && e.at >= joinedAt).map(e => ({ ...e, user: userOf(e.userId) })),
       strongs, strong, id: g.id, name: g.name, messages, feed, raids: raidsOf(all, enemyName, nameOf), uses: w.uses.filter(u => u.groupId === g.id && u.at >= joinedAt),
       subs, sleeper: asleep ? userOf(asleep) : null, reply: said && { recordId: said.id, from: userOf(said.userId), text: publicText(said.input, said.deltaKg) },
       pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
@@ -146,6 +153,8 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     ...groups.flatMap(g => g.strongs.filter(s => !s.mine || s.status !== 'wait').map((s): NoticeView => ({ id: s.id, at: s.mine ? s.endAt! : s.at, groupId: g.id, groupName: g.name, kind: 'strong', from: userOf(s.userId), strong: s, waited: s.waited.map(nameOf).join('と') }))),
     ...groups.flatMap(g => g.attacks.filter(a => a.heal && a.userId !== userId && (a.heal.user === userId || a.heal.got?.includes(userId))).map((a): NoticeView => ({ id: `heal:${a.id}`, at: a.at, groupId: g.id, groupName: g.name, kind: 'heal', from: userOf(a.userId), n: a.heal!.n, later: !!a.heal!.later && a.day === today && !!g.members.find(m => m.id === userId)?.pillow }))),
     ...groups.flatMap(g => g.attacks.filter(a => a.gift === userId).map((a): NoticeView => ({ id: `gift:${a.id}`, at: a.at, groupId: g.id, groupName: g.name, kind: 'gift', from: userOf(a.userId) }))),
+    ...groups.flatMap(g => g.votes.filter(v => v.status === 'open' && v.from !== userId).map((v): NoticeView => ({ id: v.id, at: v.at, groupId: g.id, groupName: g.name, kind: 'vote', from: userOf(v.from), vote: v }))),
+    ...(w.exits ?? []).filter(e => e.kicked && e.userId === userId).map((e): NoticeView => ({ id: e.id, at: e.at, groupId: '', groupName: e.groupName, kind: 'kicked' })),
     ...(dying.length ? [{ id: `expire:${today}`, at: dayStart(today), groupId: '', groupName: 'アイテム', kind: 'expire', text: dying.map(itemName).join('、') } satisfies NoticeView] : []),
     ...groups.flatMap(g => g.reports.map((r): NoticeView => ({ id: r.id, at: r.at, groupId: g.id, groupName: g.name, kind: 'report', report: r }))),
   ].sort((a, b) => b.at - a.at).slice(0, 80);

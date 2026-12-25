@@ -52,6 +52,6 @@ function play(team: number[]) {
   const all = [...result.values()];
   return { win: 100 * all.filter(x => x === 'won').length / all.length, n: all.length, draws: draws / DAYS / team.length, used: used / DAYS / team.length };
 }
-for (const team of [[4], [4, 4], [4, 4, 4, 4], [5, 5, 5, 5], [6, 6, 6, 6], [3, 3, 3, 3], [4, 4, 4, 0], [5, 5, 5, 0], [6, 6, 6, 0]]) {
+for (const team of [[4], [4, 4], [4, 4, 4], [4, 4, 4, 4], [4, 4, 4, 4, 4], [4, 4, 4, 4, 4, 4], [4, 4, 4, 4, 4, 4, 4, 4], [4, 0], [4, 4, 0], [5, 5, 5, 5], [6, 6, 6, 6], [3, 3, 3, 3], [4, 4, 4, 0], [4, 4, 4, 4, 4, 0], [4, 4, 4, 4, 4, 4, 4, 0], [5, 5, 5, 0], [6, 6, 6, 0]]) {
   const r = play(team); console.log(`${JSON.stringify(team).padEnd(12)} 勝率 ${r.win.toFixed(0)}%（${r.n}戦） ガチャ ${r.draws.toFixed(2)}回/人日`);
 }
