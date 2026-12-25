@@ -30,13 +30,14 @@ config.ts 数値と一覧
 - 本番の表は `supabase/migrations/0001_foundation.sql`（**未適用**）。実体重は `record_private` に分け、本人以外は行ごと読めない。
 
 ## テスト期間のサーバー
-- 起動時に `GET /api/command` を見る。Vercel に `SUPABASE_SERVICE_ROLE_KEY` があり、Supabase の Google ログインが有効なら本物のサーバー、そうでなければ今までどおりブラウザ内の仮サーバー（仮の仲間）で動く。
-- ログインは `data/remote/auth.ts`（PKCE、ライブラリなし）。`api/command.ts` が確かめて、`app/online.ts` で同じルールを通す。
+- 起動時に `GET /api/command` を見る。Vercel に `SUPABASE_SERVICE_ROLE_KEY` があり、Supabase の匿名ログインが有効（パチライフが使っていて、有効）なら本物のサーバー、そうでなければ今までどおりブラウザ内の仮サーバー（仮の仲間）で動く。
+- 登録は名前だけ。`data/remote/auth.ts` が匿名ログインを作り、本人の印を端末に保存する（ライブラリなし）。`api/command.ts` が確かめて、`app/online.ts` で同じルールを通す。
 - 保存は pachilife の Supabase の `golehunter.state`（ゲーム全体を1行）。版の番号が変わっていたら読み直してやり直す。表は直接読めず、`public.golehunter_load / golehunter_save` を service_role だけが呼べる。
+- 引き継ぎコードは16文字で、本人にだけ渡す（`World.codes`）。別の端末で入れると、その端末のログインを同じ利用者に結ぶ（`World.links`）。前の端末もそのまま使える。漏れた時に作り直す機能はまだない。
 - 招待は `?join=合言葉`（7日間、1チーム8人まで）。人数が変わると、戦っている敵の `power`（1人の攻撃力）がその場で変わる。
 - 抜ける・追放は `world.ts` の `removeMember` に集めた。待っている承認攻撃と投票も、残った人数に合わせ直す。開いているチームから外れた画面は、読み込み直して入口に戻る。
 - 画面は15秒ごとと、アプリに戻った時に取り直す。`version.json` が変わっていたら、手が空いている時に読み込み直す。版の違う操作はサーバーが断る。
-- **未確認**: 実機の Google ログイン（iPhone のホーム画面版を含む）、本番の Vercel 上での動作、pachilife のバックアップにこの表が含まれること。
+- **未確認**: 実機での登録と引き継ぎ（iPhone のホーム画面版を含む）、本番の Vercel 上での動作、pachilife のバックアップにこの表が含まれること。
 
 ## 本番用に作り直す時
 全体を1行で持つので、同時に使う人が増えると遅くなる。`supabase/migrations/0001_foundation.sql`（**未適用**）の表に分け、`state` の中身を移す。

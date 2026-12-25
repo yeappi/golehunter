@@ -10,5 +10,7 @@ export interface Backend {
   /** 他の人の操作などで内容が変わった時に呼ばれる */
   subscribe(onChange: (view: AppView) => void): () => void;
 }
+/** 本物のサーバーだけの操作 */
+export interface AccountTools { code(): Promise<string | null> }
 /** 試作版だけの操作 */
 export interface TestTools { skipDay(): Promise<AppView>; reset(): Promise<AppView>; readonly isNew: boolean; readonly persistent: boolean }

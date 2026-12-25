@@ -48,4 +48,15 @@ describe('本物のサーバー', () => {
     ask('a', { type: 'view' });
     expect(ask('a', { type: 'view' }, NOW + 1000).changed).toBe(false);
   });
+  test('引き継ぎコードで、別の端末から同じ人になれる。コードは本人にだけ渡す', () => {
+    const mine = ask('a', { type: 'code' }).answer as { code: string };
+    expect(mine.code).toMatch(/^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/); expect(ask('a', { type: 'code' }).answer).toEqual(mine);
+    expect(ask('new', { type: 'code' }).answer).toEqual({ needSignup: true });
+    expect(ask('new', { type: 'transfer', code: 'AAAA-AAAA-AAAA-AAAA' }).answer).toMatchObject({ ok: false }); expect(ask('new', { type: 'transfer', code: '' }).answer).toMatchObject({ ok: false });
+    expect(ask('b', { type: 'transfer', code: mine.code }).answer).toMatchObject({ ok: false });   // 登録ずみの人は上書きしない
+    const moved = ask('new', { type: 'transfer', code: ` ${mine.code.toLowerCase()} ` }).answer as Extract<Answer, { ok: true }>;
+    expect(moved.view.me.id).toBe('a'); expect((ask('new', { type: 'view' }).answer as Extract<Answer, { ok: true }>).view.me.name).toBe('あ');
+    cmd('new', { type: 'profile.rename', name: 'あ2' }); expect(w!.users.find(u => u.id === 'a')!.name).toBe('あ2');
+    for (const u of ['a', 'b', 'c']) expect(JSON.stringify(ask(u, { type: 'view' }).answer)).not.toContain(mine.code.replaceAll('-', ''));
+  });
 });

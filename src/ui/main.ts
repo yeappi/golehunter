@@ -114,7 +114,7 @@ function render(toEnd = false) {
   else if (tab === 'battle') renderBoard(body);
   else if (tab === 'chat') put(body, g ? teamBody(view, g, remote) : noticeBody(view, noticeSince));
   else if (tab === 'stats') put(body, statsBody(view));
-  else put(body, meBody(view, openId, remote ? null : testNote()));
+  else put(body, meBody(view, openId, remote ? null : testNote(), codeSaved()));
   if (moved) body.scrollTop = 0;
   renderPage(tab === 'chat' ? g : null, toEnd);
   if (listing && sub === 'quest') startSparks(); else stopSparks();
@@ -300,6 +300,8 @@ function sheet(html: string) { const d = $<HTMLDialogElement>('modal'); if (d.op
 $('modal').addEventListener('click', e => { if (e.target === $('modal') && $('modal').classList.contains('low')) closeModal(); });   // 外側を押すと閉じる
 $('modal').addEventListener('close', () => $('modal').classList.remove('low'));
 function closeModal() { $<HTMLDialogElement>('modal').close(); lastFocus?.focus?.(); }
+const SAVED = 'golehunter-code-saved';
+const codeSaved = () => storage?.getItem(SAVED) === '1';
 const testNote = () => `仲間は仮のキャラで、記録と会話はこのブラウザの中だけにあります。${backend.persistent ? '' : '<b>この環境では保存できず、閉じると消えます。</b>'}`;
 const nameForm = (value: string, label: string) => `<form data-form="name" class="line"><label class="sr" for="name">なまえ</label><input id="name" value="${esc(value)}" placeholder="なまえ" maxlength="${CONFIG.limits.name}"><button class="hot">${label}</button></form>`;
 
@@ -368,7 +370,7 @@ function openMemo(kind: SlideKind) { memoOpen = kind; render(); const el = docum
 /** 賛成した後。追放が決まっていれば、それを知らせる */
 function told(to: string, name: string) { render(); toast(group().members.some(m => m.id === to) ? '賛成した' : `${esc(name)}を追放した`); }
 let pokeRoom = '';
-let inviteLink = '';
+let inviteLink = '', codeText = '';
 /** Android の Chrome などは、追加の画面をこちらから出せる */
 let installer: (Event & { prompt(): Promise<unknown> }) | null = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e as typeof installer; });
@@ -458,16 +460,24 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   'vote-agree': (_, id) => once('vote', async () => { const v = group().votes.find(x => x.id === id)!; if (await send({ type: 'vote.agree', voteId: id })) told(v.to, v.target.name); else render(); }),
   leave: () => modal(`<h2>${esc(group().name)}を抜ける？</h2><p class="hint">${group().members.length > 1 ? 'このチームで溜めた力は消えます。戻るには、もう一度招待してもらう必要があります。' : '最後の1人なので、チームごと消えます。元には戻せません。'}</p><button class="hot" data-do="leave-sure">抜ける</button><button data-do="close">やめる</button>`),
   'leave-sure': () => once('leave', () => send({ type: 'group.leave', groupId: room! })),
-  logout: () => logout(),
+  code: () => once('code', async () => {
+    const code = await backend.code?.(); if (!code) { toast('つながりません。もう一度ためしてね'); return; }
+    codeText = code;
+    modal(`<h2>引き継ぎコード</h2><p class="code">${esc(code)}</p><p class="hint">別の端末やホーム画面版の最初の画面で入れると、続きから遊べます。知っている人は誰でもあなたになれるので、人に見せないでね。</p><button class="hot" data-do="code-copy">コピーして控える</button><button data-do="close">閉じる</button>`);
+  }),
+  'code-copy': async () => { try { await navigator.clipboard.writeText(codeText); storage?.setItem(SAVED, '1'); closeModal(); render(); toast('コピーした。メモなどに貼っておいて'); } catch { toast('コピーできない。長押しで選んで控えて'); } },
+  logout: () => modal(`<h2>ログアウトする？</h2><p>引き継ぎコードを控えていないと、<b>二度と戻れません。</b></p><button class="hot" data-do="close">やめる</button><button data-do="logout-sure">ログアウト</button>`),
+  'logout-sure': () => { storage?.removeItem(SAVED); logout(); },
   install: async () => {
     if (installer) { await installer.prompt(); installer = null; return; }
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
     modal(`<h2>ホーム画面に追加</h2><p>${ios ? 'Safari の<b>共有ボタン</b>を押して、<b>「ホーム画面に追加」</b>を選ぶ。' : 'ブラウザの<b>メニュー</b>を開いて、<b>「ホーム画面に追加」</b>か「アプリをインストール」を選ぶ。'}</p>
-      ${ios ? `<p class="hint">ホーム画面版は Safari と保存場所が別です。${remote ? 'もう一度ログインすると続きから遊べます。' : '今の試作データは引き継がれず、最初からになります。'}</p>` : ''}<button data-do="close" class="hot">OK</button>`);
+      ${ios ? `<p class="hint">ホーム画面版は Safari と保存場所が別です。${remote ? '最初の画面で引き継ぎコードを入れると、続きから遊べます。' : '今の試作データは引き継がれず、最初からになります。'}</p>` : ''}${ios && remote ? '<button data-do="install-code" class="hot">引き継ぎコードを見る</button>' : ''}<button data-do="close" ${ios && remote ? '' : 'class="hot"'}>${ios && remote ? '閉じる' : 'OK'}</button>`);
   },
+  'install-code': () => { closeModal(); return actions.code!('', '', document.body); },
   invite: () => once('invite', async () => {
     const r = await send({ type: 'group.invite', groupId: room! }); if (r?.type !== 'invite') return;
-    // LINE の中のブラウザでは Google ログインができないので、外のブラウザで開かせる
+    // LINE の中のブラウザで登録すると、普段のブラウザと別の人になるので、外のブラウザで開かせる
     inviteLink = `${location.origin}/?join=${r.code}&openExternalBrowser=1`;
     modal(`<h2>仲間を呼ぶ</h2><p class="hint">このリンクを送ると、同じチームに入れます。${CONFIG.inviteDays}日間使えます。</p><input readonly value="${esc(inviteLink)}" aria-label="招待リンク"><button class="hot" data-do="invite-send">送る</button><button data-do="close">閉じる</button>`);
   }),

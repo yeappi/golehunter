@@ -7,8 +7,8 @@ import { advance, apply, emptyWorld, joinGroup, startQuest, upgrade, type World 
 import { dayKey } from '../domain/day.js';
 import { newId } from './find.js';
 
-export type Request = { type: 'view' } | { type: 'command'; cmd: Command } | { type: 'signup'; name: string; code?: string };
-export type Answer = { needSignup: true } | { ok: true; result: Result; view: AppView } | { ok: false; reason: string; view?: AppView };
+export type Request = { type: 'view' } | { type: 'command'; cmd: Command } | { type: 'signup'; name: string; code?: string } | { type: 'code' } | { type: 'transfer'; code: string };
+export type Answer = { needSignup: true } | { code: string } | { ok: true; result: Result; view: AppView } | { ok: false; reason: string; view?: AppView };
 /** 画面から送ってよい操作。これ以外は受け付けない */
 const KNOWN: Record<Command['type'], true> = { 'profile.rename': true, 'goal.set': true, 'group.create': true, 'group.invite': true, 'group.join': true, 'group.leave': true, 'vote.start': true, 'vote.agree': true,
   'record.add': true, 'record.share': true, 'record.delete': true, 'message.send': true, 'message.react': true, 'like.toggle': true, 'member.poke': true,
@@ -25,12 +25,18 @@ function wellFormed(c: Record<string, unknown>): boolean {
   return !!i && typeof i === 'object' && ['meal', 'activity', 'exercise', 'weight'].includes(i['kind'] as string)
     && ['size', 'level', 'minutes', 'kg'].every(k => num(i[k])) && (i['text'] === undefined || typeof i['text'] === 'string') && (i['kind'] !== 'meal' || typeof i['text'] === 'string');
 }
+/** 打ち間違えやすい文字を除いた32文字を16個。総当たりでは当たらない長さ */
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const plain = (code: unknown) => typeof code === 'string' ? code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+const spaced = (code: string) => code.match(/.{4}/g)!.join('-');
 /** 日時だけが進んだのなら、保存し直さない */
 const sameBut = (a: World, b: World) => JSON.stringify({ ...a, advancedAt: 0 }) === JSON.stringify({ ...b, advancedAt: 0 });
 
-export function serve(saved: World | null, userId: string, req: Request, now: number, rng: Rng): { world: World; changed: boolean; answer: Answer } {
+/** loginId はログインの番号。引き継いだ端末では、利用者の番号と違う */
+export function serve(saved: World | null, loginId: string, req: Request, now: number, rng: Rng): { world: World; changed: boolean; answer: Answer } {
   const world = saved ? upgrade(structuredClone(saved)) : emptyWorld(now);
   const at = Math.max(now, world.advancedAt);
+  const userId = Object.hasOwn(world.links ?? {}, loginId) ? world.links![loginId]! : loginId;
   advance(world, at, rng);
   const done = (w: World, answer: Answer) => ({ world: w, changed: !saved || !sameBut(saved, w), answer });
   const known = () => world.users.some(u => u.id === userId);
@@ -51,7 +57,19 @@ export function serve(saved: World | null, userId: string, req: Request, now: nu
     advance(draft, at, rng);
     return done(draft, { ok: true, result: { type: 'done' }, view: viewFor(draft, userId, at) });
   }
+  if (req?.type === 'transfer') {
+    if (known()) return done(world, { ok: false, reason: 'この端末はもう登録されています' });
+    const code = plain(req.code), owner = code.length === 16 ? Object.keys(world.codes ?? {}).find(u => world.codes![u] === code) : undefined;
+    if (!owner) return done(world, { ok: false, reason: 'コードが違います' });
+    const draft = structuredClone(world); draft.links = { ...draft.links, [loginId]: owner };
+    return done(draft, { ok: true, result: { type: 'done' }, view: viewFor(draft, owner, at) });
+  }
   if (!known()) return done(world, { needSignup: true });
+  if (req?.type === 'code') {
+    const code = world.codes?.[userId] ?? Array.from({ length: 16 }, () => LETTERS[Math.floor(rng() * LETTERS.length)]).join('');
+    const draft = structuredClone(world); draft.codes = { ...draft.codes, [userId]: code };
+    return done(draft, { code: spaced(code) });
+  }
   if (req?.type !== 'command') return done(world, { ok: true, result: { type: 'done' }, view: viewFor(world, userId, at) });
   const cmd = req.cmd, refuse = (reason: string) => done(world, { ok: false, reason, view: viewFor(world, userId, at) });
   if (!cmd || typeof cmd.id !== 'string' || cmd.id.length > 80 || !Object.hasOwn(KNOWN, cmd.type) || !wellFormed(cmd as unknown as Record<string, unknown>)) return refuse(BROKEN);

@@ -71,6 +71,8 @@ export interface World {
   teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
   invites?: Invite[]; votes?: Vote[]; exits?: Exit[];
+  codes?: Record<string, string>;     // 利用者 → 引き継ぎコード。本人にだけ渡す
+  links?: Record<string, string>;     // 引き継いだ端末のログイン → 利用者
 }
 
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
