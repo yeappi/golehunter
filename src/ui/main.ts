@@ -15,8 +15,8 @@ import { playUse } from './use.js';
 import { coin, esc, icon, sword } from './html.js';
 import { battleFrame, reportHtml } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
-import { meBody } from './screens/me.js';
-import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, slotOf, SLOTS, startLevel, subHtml, tasksFrame, type SlideKind, type SlotId } from './screens/tasks.js';
+import { meBody, settingsHtml } from './screens/me.js';
+import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, slotOf, SLOTS, subHtml, tasksFrame, UNSET, type SlideKind, type SlotId } from './screens/tasks.js';
 import { bagHtml, gachaHtml, type PrizeView } from './screens/items.js';
 import { coinRange, subName, subsHtml } from './screens/subs.js';
 import { questList } from './screens/lists.js';
@@ -105,7 +105,7 @@ function render(toEnd = false) {
   const fighting = tab === 'battle' && g;
   bodyKey = key;
   const listing = tab === 'battle' && !g;
-  $('head').classList.toggle('is-subs', listing); put($('head'), listing ? subHtml(view, sub) : headHtml(tab, g));
+  $('head').classList.toggle('is-subs', listing); put($('head'), listing ? subHtml(view, sub) : headHtml(tab, g, remote && !codeSaved()));
   put($('nav'), navHtml(view, tab));
   $('rail').hidden = tab !== 'chat'; if (tab === 'chat') put($('rail'), railHtml(view, room));
   if (!fighting) { fight?.stop(); fight = null; }
@@ -114,7 +114,7 @@ function render(toEnd = false) {
   else if (tab === 'battle') renderBoard(body);
   else if (tab === 'chat') put(body, g ? teamBody(view, g, remote) : noticeBody(view, noticeSince));
   else if (tab === 'stats') put(body, statsBody(view));
-  else put(body, meBody(view, openId, remote ? null : testNote(), codeSaved()));
+  else put(body, meBody(view, openId, remote ? null : testNote()));
   if (moved) body.scrollTop = 0;
   renderPage(tab === 'chat' ? g : null, toEnd);
   if (listing && sub === 'quest') startSparks(); else stopSparks();
@@ -124,7 +124,7 @@ function render(toEnd = false) {
 function renderBoard(body: HTMLElement) {
   if (!body.querySelector('#board')) { painted.delete(body); body.innerHTML = '<div id="board"></div>'; }
   const board = $('board');
-  if (sub === 'monster') { put(board, questList(view)); return; }
+  if (sub === 'monster') { put(board, questList(view, remote)); return; }
   if (!board.querySelector('.tasks')) { painted.delete(board); board.innerHTML = tasksFrame; }
   put($('q-head'), questHeadHtml(view));
   board.querySelector<HTMLElement>('.tasks')!.style.setProperty('--left', `${Math.max(0, 100 * (dayStart(addDays(view.today, 1)) - view.now) / DAY_MS)}%`);
@@ -135,7 +135,7 @@ function renderBoard(body: HTMLElement) {
   put($('subs'), subsHtml(view));
   board.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
 }
-const levelOf = (kind: SlideKind) => picked.get(kind) ?? startLevel(view, kind);
+const levelOf = (kind: SlideKind) => picked.get(kind) ?? UNSET;
 /** つまみは描き替えずに値だけ合わせる（動かしている指が外れないように） */
 function syncSlide(kind: SlideKind) {
   const input = $<HTMLInputElement>(`slide-${kind}`), level = levelOf(kind);
@@ -184,10 +184,10 @@ async function show(to: Omit<Place, 'depth'>) {
 /** 攻撃の途中なら、残りを一気に進めてから離れる。カードの開封などの途中は離れられない */
 async function letFinish() { if (!fight?.running) return false; await fight.finish(); return !busy; }
 /** 下タブの画面へ。積んだ履歴はたたむ */
-async function go(next: TabId) {
+async function go(next: TabId, id: string | null = null) {
   if (busy && !await letFinish()) return;
   const back = depth; depth = 0;
-  const done = show({ tab: next, room: null, page: null });
+  const done = show({ tab: next, room: id, page: null });
   if (back) { leaving = true; history.go(-back); } else history.replaceState(here(), '');
   await done;
 }
@@ -294,7 +294,7 @@ async function approve(strongId: string) {
 
 // ---- 重ねて出す画面 ----
 let lastFocus: HTMLElement | null = null;
-function modal(html: string) { lastFocus = document.activeElement as HTMLElement; $('sheet').innerHTML = html; $<HTMLDialogElement>('modal').showModal(); }
+function modal(html: string) { lastFocus = document.activeElement as HTMLElement; $('sheet').innerHTML = html; $('modal').classList.remove('low'); if (!$<HTMLDialogElement>('modal').open) $<HTMLDialogElement>('modal').showModal(); }
 /** 下から出す画面。開いている時は中身だけ替える */
 function sheet(html: string) { const d = $<HTMLDialogElement>('modal'); if (d.open) $('sheet').innerHTML = html; else modal(html); d.classList.add('low'); }
 $('modal').addEventListener('click', e => { if (e.target === $('modal') && $('modal').classList.contains('low')) closeModal(); });   // 外側を押すと閉じる
@@ -407,7 +407,8 @@ async function useItem(itemId: string) {
 }
 
 const actions: Record<string, (value: string, id: string, el: HTMLElement) => unknown> = {
-  tab: v => go(v as TabId),
+  // 通知が1件も届いていなければ、空の通知ではなくチームを開く
+  tab: v => go(v as TabId, v === 'chat' && !view.notices.length ? view.groups[0]?.id ?? null : null),
   // チャットの左端は、チーム同士なら入れ替えるだけ。履歴を積み上げない
   enter: (v, id) => id ? enter(v as TabId, id, null, v === 'chat' && tab === 'chat' && !!room) : go(v as TabId),
   page: v => room && enter('chat', room, v as PageId),
@@ -415,9 +416,11 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   back: async () => { if (!busy || await letFinish()) history.back(); },
   'close-page': closePage,
   record: toTasks,
-  sound: () => { toggleSound(); render(); },
+  settings: () => modal(settingsHtml(remote, codeSaved())),
+  sound: () => { toggleSound(); modal(settingsHtml(remote, codeSaved())); },
   sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },
   task: v => recordSlide(v as SlideKind),
+  weigh: () => once('weight', () => forms.weight!()),
   'meal-skip': () => once('task', () => record({ kind: 'meal', size: null, text: NO_MEAL })),
   memo: v => { if (memoOpen === v) { memoOpen = null; render(); } else openMemo(v as SlideKind); },
   redo: v => { redo = v as SlotId; if (v !== 'weight') { const l = recordedLevel(view, v as SlideKind); if (l !== null) picked.set(v as SlideKind, l); } render(); },
@@ -465,18 +468,27 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     codeText = code;
     modal(`<h2>引き継ぎコード</h2><p class="code">${esc(code)}</p><p class="hint">別の端末やホーム画面版の最初の画面で入れると、続きから遊べます。知っている人は誰でもあなたになれるので、人に見せないでね。</p><button class="hot" data-do="code-copy">コピーして控える</button><button data-do="close">閉じる</button>`);
   }),
-  'code-copy': async () => { try { await navigator.clipboard.writeText(codeText); storage?.setItem(SAVED, '1'); closeModal(); render(); toast('コピーした。メモなどに貼っておいて'); } catch { toast('コピーできない。長押しで選んで控えて'); } },
+  // stay: 続きの手順を読めるよう、開いたままにする
+  'code-copy': async (v, _, el) => {
+    try { await navigator.clipboard.writeText(codeText); } catch { el.textContent = 'コピーできない。長押しで選んで'; return; }
+    storage?.setItem(SAVED, '1'); render();
+    if (v === 'stay') el.textContent = 'コピーした'; else { closeModal(); toast('コピーした。メモなどに貼っておいて'); }
+  },
   logout: () => modal(`<h2>ログアウトする？</h2><p>引き継ぎコードを控えていないと、<b>二度と戻れません。</b></p><button class="hot" data-do="close">やめる</button><button data-do="logout-sure">ログアウト</button>`),
   'logout-sure': () => { storage?.removeItem(SAVED); logout(); },
   install: async () => {
-    if (installer) { await installer.prompt(); installer = null; return; }
+    if (installer) { closeModal(); await installer.prompt(); installer = null; return; }
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
-    modal(`<h2>ホーム画面に追加</h2><p>${ios ? 'Safari の<b>共有ボタン</b>を押して、<b>「ホーム画面に追加」</b>を選ぶ。' : 'ブラウザの<b>メニュー</b>を開いて、<b>「ホーム画面に追加」</b>か「アプリをインストール」を選ぶ。'}</p>
-      ${ios ? `<p class="hint">ホーム画面版は Safari と保存場所が別です。${remote ? '最初の画面で引き継ぎコードを入れると、続きから遊べます。' : '今の試作データは引き継がれず、最初からになります。'}</p>` : ''}${ios && remote ? '<button data-do="install-code" class="hot">引き継ぎコードを見る</button>' : ''}<button data-do="close" ${ios && remote ? '' : 'class="hot"'}>${ios && remote ? '閉じる' : 'OK'}</button>`);
+    if (!ios) { modal('<h2>ホーム画面に追加</h2><p>ブラウザの<b>メニュー</b>を開いて、<b>「ホーム画面に追加」</b>か「アプリをインストール」を選ぶ。</p><button data-do="close" class="hot">OK</button>'); return; }
+    // iPhone のホーム画面版は Safari と保存場所が別。引き継ぎコードを先に控えてもらう
+    const how = 'Safari の<b>共有ボタン</b>から<b>「ホーム画面に追加」</b>を選ぶ', code = remote ? await backend.code?.() : null;
+    if (remote && !code) { toast('つながりません。もう一度ためしてね'); closeModal(); return; }
+    codeText = code ?? '';
+    modal(`<h2>ホーム画面に追加</h2>${code ? `<ol class="steps"><li>引き継ぎコードをコピー<p class="code">${esc(code)}</p><button class="hot" data-do="code-copy" data-value="stay">コピー</button></li><li>${how}</li><li>開いたら「引き継ぎコードがある」を押して貼る</li></ol><p class="hint">コードを知っている人は誰でもあなたになれるので、人に見せないでね。</p><button data-do="close">閉じる</button>`
+      : `<p>${how}。</p><p class="hint">ホーム画面版は Safari と保存場所が別です。今の試作データは引き継がれず、最初からになります。</p><button data-do="close" class="hot">OK</button>`}`);
   },
-  'install-code': () => { closeModal(); return actions.code!('', '', document.body); },
-  invite: () => once('invite', async () => {
-    const r = await send({ type: 'group.invite', groupId: room! }); if (r?.type !== 'invite') return;
+  invite: (_, id) => once('invite', async () => {
+    const r = await send({ type: 'group.invite', groupId: id || room! }); if (r?.type !== 'invite') return;
     // LINE の中のブラウザで登録すると、普段のブラウザと別の人になるので、外のブラウザで開かせる
     inviteLink = `${location.origin}/?join=${r.code}&openExternalBrowser=1`;
     modal(`<h2>仲間を呼ぶ</h2><p class="hint">このリンクを送ると、同じチームに入れます。${CONFIG.inviteDays}日間使えます。</p><input readonly value="${esc(inviteLink)}" aria-label="招待リンク"><button class="hot" data-do="invite-send">送る</button><button data-do="close">閉じる</button>`);

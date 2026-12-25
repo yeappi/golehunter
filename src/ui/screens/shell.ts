@@ -19,10 +19,11 @@ export const railHtml = (v: AppView, room: string | null) => `<button data-do="e
   ${v.groups.length < CONFIG.groupSlots ? `<button class="add" data-do="new-group" aria-label="グループを作る"><span>${icon.plus}</span></button>` : ''}`;
 
 const NOTE: Partial<Record<TabId, string>> = { chat: 'じぶんだけに届く', me: 'ここの数字はじぶんだけに見える' };
-export function headHtml(tab: TabId, g: GroupView | null): string {
+/** warn: 歯車に点を付ける（引き継ぎコードをまだ控えていない） */
+export function headHtml(tab: TabId, g: GroupView | null, warn = false): string {
   if (g && tab === 'battle') return `<button class="back" data-do="back" aria-label="戻る">${icon.back}</button><h1>${esc(g.name)}</h1><span class="left">${questState(g)}</span>`;
   if (g) return `<h1>${esc(g.name)}</h1><small>今日うごいた ${g.members.filter(m => m.active).length} / ${g.members.length}人</small>`;
-  return `<h1>${tab === 'chat' ? '通知' : TABS.find(t => t.id === tab)!.name}</h1>${NOTE[tab] ? `<small>${NOTE[tab]}</small>` : ''}`;
+  return `<h1>${tab === 'chat' ? '通知' : TABS.find(t => t.id === tab)!.name}</h1>${NOTE[tab] ? `<small>${NOTE[tab]}</small>` : ''}${tab === 'me' ? `<button class="gear" data-do="settings" aria-label="設定">${icon.gear}${badge(0, warn)}</button>` : ''}`;
 }
 
 /** 全画面の上。トークはチーム名だけ、ほかは何の画面かも出す */
@@ -37,7 +38,7 @@ export function sleepersHtml(g: GroupView, me: string): string {
 /** トークの上に置く、敵の細い帯 */
 export function stripHtml(g: GroupView): string {
   const q = g.quest; if (!q) return '';
-  return `<button data-do="enter" data-value="battle" data-id="${g.id}" class="foe-strip ${q.menace ? 'menace' : ''}" aria-label="討伐へ。${esc(q.enemyName)}、HP ${q.hp} / ${q.maxHp}">${spriteSvg(q.enemyId, 2)}
+  return `<button data-do="enter" data-value="battle" data-id="${g.id}" class="foe-strip ${q.menace ? 'menace' : ''}" aria-label="討伐へ。${esc(q.enemyName)}、残りHP ${Math.ceil(100 * q.hp / q.maxHp)}%">${spriteSvg(q.enemyId, 2)}
     <span><span class="row"><b>${esc(q.enemyName)}</b><small>${questState(g)}</small></span><span class="hp"><i style="width:${(100 * q.hp) / q.maxHp}%"></i></span></span>${icon.next}</button>`;
 }
 export const questState = (g: GroupView) => g.quest?.status === 'active' ? `あと${g.quest.daysLeft}日` : g.quest?.status === 'won' ? '討伐成功' : '討伐失敗';

@@ -2,6 +2,7 @@ import type { AppView } from '../../app/view.js';
 import type { StoredRecord } from '../../app/world.js';
 import { formatDelta, KIND_LABEL, publicText } from '../../domain/records.js';
 import { byDay, esc, icon, time } from '../html.js';
+import { soundOn } from '../sound.js';
 import { spriteSvg } from '../sprites.js';
 
 const ownText = (r: StoredRecord) => {
@@ -29,16 +30,19 @@ function goalHtml(v: AppView): string {
     ${g.kg === null ? '' : `<div class="now-kg"><b>${g.kg}<small>kg</small></b><span>${rest === null ? '体重を記録すると、あとどれくらいか出ます' : reached ? '届いた！' : `あと ${rest.toFixed(1)}kg`}</span></div>`}</section>`;
 }
 
-/** note は試作版の説明。本物のサーバーにつないでいる時は null。saved は引き継ぎコードを控えたか */
-export function meBody(v: AppView, openId: string | null, note: string | null, saved = true): string {
+/** note は試作版の説明。本物のサーバーにつないでいる時は null */
+export function meBody(v: AppView, openId: string | null, note: string | null): string {
   const list = [...v.records].reverse().slice(0, 60);
   return `<div class="me"><section class="who"><span>${spriteSvg('hero', 4, v.me.color)}</span><b>${esc(v.me.name)}</b><button data-do="rename" aria-label="なまえを変える">${icon.pen}</button></section>
     ${goalHtml(v)}
     <section><h2>体重の推移</h2>${weightHtml(v)}</section>
-    <button class="ask" data-do="hunger"><span><b>おなかすいた？</b><small>押すと、食べたいか確かめられる</small></span>${icon.next}</button>
     <section><h2>じぶんの記録</h2>${list.length ? byDay(list, r => r.day, v.today, r => `<button class="own" data-do="open" data-id="${r.id}" aria-expanded="${openId === r.id}"><span class="tag">${KIND_LABEL[r.input.kind]}</span><span>${esc(ownText(r))}${r.shared ? '' : '<small>仲間には見せていない</small>'}</span><time>${time(r.at)}</time></button>
       ${openId === r.id ? `<div class="own-tools"><button data-do="share" data-id="${r.id}" data-value="${r.shared ? '' : '1'}">${r.shared ? '仲間から隠す' : '仲間に見せる'}</button><button data-do="delete" data-id="${r.id}">消す</button></div>` : ''}`) : '<p class="hint">まだありません。食べたもの1つからでOK</p>'}</section>
-    <button class="ask install" data-do="install"><span><b>ホーム画面に追加</b><small>アプリみたいに全画面で開ける</small></span>${icon.next}</button>
-    ${note === null ? `<button class="ask" data-do="code"><span><b>引き継ぎコード</b><small>${saved ? '機種を変えても続きから遊べる' : 'まだ控えていない。データが消えると戻れない'}</small></span>${icon.next}</button><button class="ask" data-do="logout"><span><b>ログアウト</b></span></button>`
-      : `<section class="test"><h2>試作版の道具</h2><p class="hint">${note}</p><div class="two"><button data-do="skip-day">1日進める</button><button data-do="reset">最初からやり直す</button></div></section>`}</div>`;
+    ${note === null ? '' : `<section class="test"><h2>試作版の道具</h2><p class="hint">${note}</p><div class="two"><button data-do="skip-day">1日進める</button><button data-do="reset">最初からやり直す</button></div></section>`}</div>`;
 }
+
+/** 歯車の中。saved は引き継ぎコードを控えたか */
+export const settingsHtml = (remote: boolean, saved: boolean) => `<h2>設定</h2><div class="settings">
+  <button class="ask" data-do="sound" aria-pressed="${soundOn()}"><b>効果音</b><span class="now">${soundOn() ? 'オン' : 'オフ'}${soundOn() ? icon.sound : icon.mute}</span></button>
+  <button class="ask install" data-do="install"><b>ホーム画面に追加</b>${icon.next}</button>
+  ${remote ? `<button class="ask" data-do="code"><span><b>引き継ぎコード</b>${saved ? '' : '<small>まだ控えていない。データが消えると戻れない</small>'}</span>${icon.next}</button><button class="ask" data-do="logout"><b>ログアウト</b>${icon.next}</button>` : ''}</div><button data-do="close">閉じる</button>`;

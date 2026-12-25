@@ -4,7 +4,6 @@ import { ACTIVITY_LEVELS, CONFIG, EXERCISE_LEVELS, MEAL_SIZES, NO_MEAL } from '.
 import type { TaskId } from '../../domain/cards.js';
 import { formatDelta, type RecordInput } from '../../domain/records.js';
 import { coin, esc, icon, sword } from '../html.js';
-import { soundOn } from '../sound.js';
 import { spriteSvg } from '../sprites.js';
 import { badge } from './shell.js';
 
@@ -24,14 +23,14 @@ export const taskOf = (v: AppView, slot: SlotId): TaskId => slot === 'meal' ? ME
 export const slotOf = (id: TaskId): SlotId => id === 'meal2' || id === 'meal3' ? 'meal' : id;
 
 /** 入力中のカードを作り直さないよう、枠を分けてカードごとに描き替える */
-export const tasksFrame = `<div class="tasks"><div id="q-head"></div>${SLOTS.map(t => `<div id="task-${t}" class="slot is-${t}"></div>`).join('')}<div id="subs"></div><canvas id="sparks" aria-hidden="true"></canvas></div>`;
+export const tasksFrame = `<div class="tasks"><div id="q-head"></div>${SLOTS.map(t => `<div id="task-${t}" class="slot is-${t}"></div>`).join('')}<div id="subs"></div><button class="ask hunger" data-do="hunger"><b>おなかすいた？</b>${icon.next}</button><canvas id="sparks" aria-hidden="true"></canvas></div>`;
 
-/** 上の切り替え。クエストを見ている間の敵の動きは、モンスター側の数字で知らせる */
+/** 上の切り替え。クエストを見ている間は、モンスター側に残りの力と敵の動きを出す */
 export function subHtml(v: AppView, sub: 'quest' | 'monster'): string {
+  const ap = v.groups.reduce((s, g) => s + g.members.find(m => m.id === v.me.id)!.ap, 0);
   const unread = v.groups.reduce((s, g) => s + g.unread.battle, 0), { coins, tickets } = v.wallet;
   const tab = (id: 'quest' | 'monster', name: string, mark = '') => `<button data-do="sub" data-value="${id}" aria-pressed="${sub === id}">${name}${mark}</button>`;
-  return `<div class="subs">${tab('quest', 'クエスト')}${tab('monster', 'モンスター', sub === 'quest' ? badge(unread) : '')}</div>
-    <button class="sound" data-do="sound" aria-label="効果音" aria-pressed="${soundOn()}">${soundOn() ? icon.sound : icon.mute}</button>
+  return `<div class="subs">${tab('quest', 'クエスト')}${tab('monster', 'モンスター', sub === 'quest' ? (ap ? sword(ap) + badge(0, unread > 0) : badge(unread))   /* 幅が足りないので、力がある間の動きは点だけ */ : '')}</div>
     <button class="gacha-key ${tickets || coins >= CONFIG.gacha.cost ? 'can' : ''}" data-do="gacha" aria-label="ガチャ。コイン${coins}、券${tickets}枚">ガチャ<span>${coin}${coins}${tickets ? `<i>${icon.ticket}${tickets}</i>` : ''}</span></button>`;
 }
 
@@ -43,14 +42,8 @@ export function recordedLevel(v: AppView, kind: SlideKind): number | null {
   const i = todays(v, kind).at(-1)?.input;
   return i && (i.kind === 'activity' || i.kind === 'exercise') ? i.level : null;
 }
-/** 0（左端のまだ選んでいない位置）を持つつまみ。食べた量と追加の運動は、動かすまで記録できない */
-const minOf = (kind: SlideKind) => kind === 'activity' ? 0 : -1;
-/** つまみの最初の位置。食事と追加の運動は0。生活の動きは前回と同じ、初めてなら下から2番目 */
-export function startLevel(v: AppView, kind: SlideKind): number {
-  if (minOf(kind) < 0) return -1;
-  const i = v.records.filter(r => r.input.kind === kind).at(-1)?.input;
-  return i && (i.kind === 'activity' || i.kind === 'exercise') ? i.level : 1;
-}
+/** つまみの最初の位置。左端の、まだ選んでいない所。動かすまで記録できない */
+export const UNSET = -1;
 export const slideInput = (kind: SlideKind, level: number, memo: string): RecordInput =>
   kind === 'meal' ? { kind, size: level, text: memo } : kind === 'activity' ? { kind, level } : { kind, level, minutes: null, ...(memo ? { text: memo } : {}) };
 export const levelName = (kind: SlideKind, level: number) => level < 0 ? '0' : LEVELS[kind][level]!;
@@ -59,8 +52,10 @@ export const levelHtml = (kind: SlideKind, level: number) => `${levelName(kind, 
 
 const resultText = (got: number) => got ? `<b class="ap">+${got}AP</b>` : '<b class="ap no-ap">ハズレ</b>';
 /** 下の帯。左が達成、右が未達成。上の細い線は今日の残り時間 */
-const bandHtml = (expect: number, mark: string) => `<div class="g"><i></i></div><div class="v"><span class="yes"><b>達成</b>🎁<small>期待度</small><em>${expect}%</em></span><span class="no"><b>未達成</b><small>敵活性化</small><em>${mark}pt</em></span></div>`;
-const freeBand = (text: string) => `<div class="g"><i></i></div><div class="v free">${text}</div>`;
+/** 帯を押しても、カードを押したのと同じ */
+const press = (slot: SlotId) => `data-do="${slot === 'weight' ? 'weigh' : 'task'}" data-value="${slot}"`;
+const bandHtml = (slot: SlotId, expect: number, mark: string) => `<div class="g"><i></i></div><div class="v keep" ${press(slot)}><span class="yes"><b>達成</b>🎁<small>期待度</small><em>${expect}%</em></span><span class="no"><b>未達成</b><small>敵活性化</small><em>${mark}pt</em></span></div>`;
+const freeBand = (slot: SlotId, text: string) => `<div class="g"><i></i></div><div class="v free keep" ${press(slot)}>${text}</div>`;
 
 /** open: 一言の欄を開いている／redo: 1日1回の物を直している */
 export function slotHtml(v: AppView, slot: SlotId, open: boolean, redo: boolean): string {
@@ -70,15 +65,15 @@ export function slotHtml(v: AppView, slot: SlotId, open: boolean, redo: boolean)
   const free = drawn || slot === 'meal' && list.length >= 3;
   const label = `${name}を記録、${free ? '報酬は受け取りずみ' : `期待度${c.expect}%、未達成なら敵活性化${c.mark}pt`}`;
   const count = slot === 'meal' ? `<span class="count">${Math.min(3, list.length + (list.length < 3 ? 1 : 0))}/3</span>` : '';
-  const band = !free ? bandHtml(c.expect, c.mark) : freeBand(once ? '直しても報酬はそのまま' : '追記できる（報酬なし）');
-  const check = `<i class="bx">${free ? icon.check : ''}</i>`, look = `q r${rankOf(c.expect)} ${free ? 'open' : ''} ${slot === 'meal' || slot === 'exercise' ? 'zero' : ''}`;
+  const band = !free ? bandHtml(slot, c.expect, c.mark) : freeBand(slot, once ? '直しても報酬はそのまま' : '追記できる（報酬なし）');
+  const check = `<i class="bx">${free ? icon.check : ''}</i>`, look = `q r${rankOf(c.expect)} ${free ? 'open' : ''} ${slot === 'weight' ? '' : 'zero'}`;
   if (slot === 'weight') { const last = v.records.flatMap(r => r.input.kind === 'weight' ? [r.input.kg] : []).at(-1);
     return `<form class="${look}" data-form="weight"><div class="m"><button class="tap keep" aria-label="${label}"></button>${check}<label class="n" for="kg"><b>${name}</b></label><span class="kg"><input id="kg" data-draft="kg" inputmode="decimal" autocomplete="off" placeholder="${last ?? ''}"><small>kg</small></span></div>${band}</form>`; }
   const memo = slot === 'activity' ? '' : `<button class="chip keep" data-do="memo" data-value="${slot}" aria-expanded="${open}">＋一言</button>`;
   const skip = slot === 'meal' && !free ? `<button class="chip" data-do="meal-skip">${NO_MEAL}</button>` : '';
   return `<section class="${look}"><div class="m"><button class="tap keep" data-do="task" data-value="${slot}" aria-label="${label}"></button>${check}
     <span class="n"><span><b>${name}</b>${count}${skip}</span><span><small id="v-${slot}"></small>${drawn && slot === 'exercise' ? resultText(c.got!) : ''}${memo}</span></span>
-    <input type="range" id="slide-${slot}" data-slide="${slot}" class="n${LEVELS[slot].length - minOf(slot)}" min="${minOf(slot)}" max="${LEVELS[slot].length - 1}" step="1" aria-label="${name}"></div>
+    <input type="range" id="slide-${slot}" data-slide="${slot}" class="n${LEVELS[slot].length - UNSET}" min="${UNSET}" max="${LEVELS[slot].length - 1}" step="1" aria-label="${name}"></div>
     ${open ? `<form class="memo" data-form="memo-${slot}"><label class="sr" for="memo-${slot}">${name}の一言</label><input id="memo-${slot}" data-draft="memo-${slot}" placeholder="${slot === 'meal' ? '何を食べた？' : '何をした？'}" autocomplete="off" maxlength="${CONFIG.limits.memo}" enterkeyhint="done"><button class="hot keep">記録</button></form>` : ''}${band}</section>`;
 }
 /** 1日1回の物が終わった姿。高さは終わる前と同じ。押すと直せる */

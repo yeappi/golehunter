@@ -10,6 +10,7 @@ export const icon = {
   sound: svg('<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>'), mute: svg('<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>'),
   bag: svg('<path d="M8 8V6a4 4 0 0 1 8 0v2M5 8h14l1 11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM9 13h6"/>'), ticket: svg('<path d="M3 7h18v3.500a1.500 1.500 0 0 0 0 3V17H3v-3.500a1.500 1.500 0 0 0 0-3zM14 7.500v9"/>'),
   me: svg('<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'), back: svg('<path d="M15 5l-7 7 7 7"/>'),
+  gear: svg('<circle cx="12" cy="12" r="2.500"/><circle cx="12" cy="12" r="6.500"/><path stroke-width="3.500" stroke-linecap="butt" d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.900 4.900l2.500 2.500M16.600 16.600l2.500 2.500M4.900 19.100l2.500-2.500M16.600 7.400l2.500-2.500"/>'),
   heart: svg('<path d="M12 20s-7-4.500-7-10a4 4 0 0 1 7-2.500A4 4 0 0 1 19 10c0 5.500-7 10-7 10z"/>'), pen: svg('<path d="M4 20l1-4L16 5l3 3L8 19l-4 1z"/>'),
 };
 export const avatar = (u: User, cls = '') => `<span class="avatar ${cls}" style="--c:${u.color}" aria-hidden="true">${esc([...u.name][0] ?? '?')}</span>`;

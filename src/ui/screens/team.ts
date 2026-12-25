@@ -16,9 +16,9 @@ export function teamBody(v: AppView, g: GroupView, canInvite = false): string {
   const said = g.messages.at(-1), did = g.feed.at(-1), c = v.career.groups.find(x => x.id === g.id)!, q = g.quest;
   const item = (page: PageId, text: string, side = '') => `<button class="item is-${page}" data-do="page" data-value="${page}"><span class="mark">${ICON[page]}</span>
     <span class="talk"><b>${PAGES[page]}</b><small>${text}</small></span><span class="side">${side}</span></button>`;
-  return `<div class="home">${q ? `<button class="target ${q.menace ? 'menace' : ''}" data-do="enter" data-value="battle" data-id="${g.id}" aria-label="討伐へ。${esc(q.enemyName)}、HP ${q.hp} / ${q.maxHp}">
+  return `<div class="home">${q ? `<button class="target ${q.menace ? 'menace' : ''}" data-do="enter" data-value="battle" data-id="${g.id}" aria-label="討伐へ。${esc(q.enemyName)}、残りHP ${Math.ceil(100 * q.hp / q.maxHp)}%">
       ${spriteSvg(q.enemyId, 4)}<span><span class="row"><b>${esc(q.enemyName)}</b><small class="left">${questState(g)}</small></span><span class="hp"><i style="width:${(100 * q.hp) / q.maxHp}%"></i></span>
-      <span class="row"><small>HP ${q.hp} / ${q.maxHp}</small>${sword(g.members.find(m => m.id === v.me.id)!.ap)}</span></span></button>` : ''}
+      <span class="row end">${sword(g.members.find(m => m.id === v.me.id)!.ap)}</span></span></button>` : ''}
     ${sleepersHtml(g, v.me.id)}
     <div class="items">${item('talk', said ? `${esc(name(said.userId))}: ${esc(said.text)}` : 'まだ誰も話していません', `${said ? `<time>${when(said.at)}</time>` : ''}${badge(g.unread.chat)}`)}
       ${item('log', did ? `${esc(name(did.userId))}: ${KIND_LABEL[did.kind]} ${esc(did.text)}` : 'まだ記録がありません', `${did ? `<time>${when(did.at)}</time>` : ''}${badge(0, g.unread.moved)}`)}
