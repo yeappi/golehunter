@@ -129,3 +129,5 @@ export const ENEMIES: EnemyDef[] = [
 /** 本物のサーバー。どちらも公開してよい値（秘密の鍵は Vercel の環境変数にだけ置く） */
 export const SUPABASE = { url: 'https://dndghstwnnzsetvxjvvn.supabase.co', key: 'sb_publishable_GFAkq09tF0nkgWBlPgm4NA_Gp5YIA4i' } as const;
 export const COLORS = ['#b8322a', '#2f8f83', '#c8862c', '#6b5fb5', '#3d7ac2', '#a84f86', '#5d8a3a', '#8a6a55'] as const;
+/** 「変わった」の知らせを流す場所の名前 */
+export const liveTopic = (code: string) => `golehunter:${code}`;

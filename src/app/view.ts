@@ -58,6 +58,7 @@ export interface CareerView {
 /** 自分の今日のカード。got は引いた結果で、まだなら null。敵ptの数字は渡さない */
 export interface CardView { id: TaskId; expect: number; mark: string; got: number | null }
 export interface AppView {
+  live: string[];                    // 自分のチームの知らせを受け取る合言葉。仮サーバーでは空
   me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; cards: CardView[];
   notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; career: CareerView;
   wallet: { coins: number; tickets: number; items: (Item & { left: number })[]; seals: Record<string, number> };   // 期限が近い順。じぶんの分だけ
@@ -175,6 +176,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
   };
 
   return {
+    live: w.groups.filter(g => mine.includes(g.id)).flatMap(g => g.live ?? []),
     me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
     goal: w.goals[userId] ?? null, career, wallet: { coins: bag.coins, tickets: bag.tickets, items, seals: bag.seals },
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),

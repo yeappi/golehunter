@@ -14,7 +14,8 @@ import { claimSubs, dealSubs, type SubState } from './subs.js';
 export { groupsOf, questOf, reaches };
 
 export interface User { id: string; name: string; color: string }
-export interface Group { id: string; name: string; createdDay: string }
+/** live は「変わった」の知らせを受け取る合言葉。仲間にだけ渡す。本物のサーバーでだけ付ける */
+export interface Group { id: string; name: string; createdDay: string; live?: string }
 /** 招待リンクの合言葉。until の日まで使える */
 export interface Invite { code: string; groupId: string; by: string; until: string }
 export interface Member { groupId: string; userId: string; ap: number; joinedAt: number;

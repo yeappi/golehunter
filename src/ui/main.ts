@@ -547,7 +547,9 @@ for (const type of ['pointerdown', 'mousedown']) document.addEventListener(type,
   if (el.closest('.keep') || document.activeElement?.id === 'message' && el.closest('.messages button')) e.preventDefault();
 });
 
-async function refresh(v: AppView) { if (busy) return; take(v); render(); if (!$<HTMLDialogElement>('modal').open) await markRead(); }
+let waiting = false;                             // 演出の途中に届いた変化。終わったら取り直す
+setInterval(() => { if (waiting && !busy && !document.hidden) { waiting = false; void backend.view().then(refresh, () => {}); } }, 600);
+async function refresh(v: AppView) { if (busy) { waiting = true; return; } take(v); render(); if (!$<HTMLDialogElement>('modal').open) await markRead(); }
 backend.subscribe(v => { if (!document.hidden) void refresh(v); });
 document.addEventListener('visibilitychange', async () => { if (!document.hidden) await refresh(await backend.view()); });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { serve, type Answer, type Request } from '../src/app/online';
+import { same, serve, type Answer, type Request } from '../src/app/online';
 import type { World } from '../src/app/world';
 import { seeded } from '../src/domain/rng';
 
@@ -58,5 +58,19 @@ describe('本物のサーバー', () => {
     expect(moved.view.me.id).toBe('a'); expect((ask('new', { type: 'view' }).answer as Extract<Answer, { ok: true }>).view.me.name).toBe('あ');
     cmd('new', { type: 'profile.rename', name: 'あ2' }); expect(w!.users.find(u => u.id === 'a')!.name).toBe('あ2');
     for (const u of ['a', 'b', 'c']) expect(JSON.stringify(ask(u, { type: 'view' }).answer)).not.toContain(mine.code.replaceAll('-', ''));
+  });
+  test('データベースが項目を並べ替えても、読むだけなら保存し直さない', () => {
+    type Any = any; const jsonb = (v: Any): Any => Array.isArray(v) ? v.map(jsonb) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map(k => [k, jsonb(v[k])])) : v;
+    ask('a', { type: 'view' }); w = jsonb(JSON.parse(JSON.stringify(w)));
+    for (let i = 1; i < 20; i++) expect(ask('a', { type: 'view' }, NOW + i * 15_000).changed).toBe(false);
+    expect(same({ a: 1, b: [{ c: 2, d: undefined }] }, { b: [{ c: 2 }], a: 1 })).toBe(true); expect(same([1, 2], [2, 1])).toBe(false); expect(same({ a: null }, {})).toBe(false); expect(same({ a: [] }, { a: {} })).toBe(false);
+  });
+  test('変わった時だけ、そのチームに知らせる。合言葉は仲間にしか渡さない', () => {
+    const g = w!.groups[0]!, view = (u: string) => (ask(u, { type: 'view' }).answer as Extract<Answer, { ok: true }>).view;
+    expect(g.live!.length).toBe(20); expect(view('b').live).toEqual([g.live!]); expect(view('c').live).not.toContain(g.live!);
+    expect(ask('a', { type: 'command', cmd: { id: 'say', type: 'message.send', groupId: g.id, text: 'やあ' } }).tell).toEqual([g.live!]);
+    expect(ask('a', { type: 'command', cmd: { id: 'say', type: 'message.send', groupId: g.id, text: 'やあ' } }).tell).toEqual([]);   // 二重送信
+    expect(ask('b', { type: 'command', cmd: { id: 'read', type: 'tab.read', groupId: g.id, tab: 'chat' } }).tell).toEqual([]);
+    expect(ask('b', { type: 'command', cmd: { id: 'bye', type: 'group.leave', groupId: g.id } }).tell).toEqual([g.live!]);
   });
 });

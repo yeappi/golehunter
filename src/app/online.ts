@@ -29,19 +29,36 @@ function wellFormed(c: Record<string, unknown>): boolean {
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const plain = (code: unknown) => typeof code === 'string' ? code.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
 const spaced = (code: string) => code.match(/.{4}/g)!.join('-');
+/** 中身が同じか。データベースは項目の順番を並べ替えるので、順番の違いは無視する */
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => same(x, (b as unknown[])[i]));
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every(k => same(x[k], y[k]));
+}
 /** 日時だけが進んだのなら、保存し直さない */
-const sameBut = (a: World, b: World) => JSON.stringify({ ...a, advancedAt: 0 }) === JSON.stringify({ ...b, advancedAt: 0 });
+const sameBut = (a: World, b: World) => same({ ...a, advancedAt: 0 }, { ...b, advancedAt: 0 });
+/** 自分にしか関係しない操作。仲間の画面には知らせない */
+const QUIET = new Set<string>(['tab.read', 'notice.read', 'goal.set', 'gacha.draw', 'item.merge']);
 
-/** loginId はログインの番号。引き継いだ端末では、利用者の番号と違う */
-export function serve(saved: World | null, loginId: string, req: Request, now: number, rng: Rng): { world: World; changed: boolean; answer: Answer } {
+/** tell は、変わったことを知らせるチームの合言葉。loginId はログインの番号。引き継いだ端末では、利用者の番号と違う */
+export function serve(saved: World | null, loginId: string, req: Request, now: number, rng: Rng): { world: World; changed: boolean; answer: Answer; tell: string[] } {
   const world = saved ? upgrade(structuredClone(saved)) : emptyWorld(now);
   const at = Math.max(now, world.advancedAt);
   const userId = Object.hasOwn(world.links ?? {}, loginId) ? world.links![loginId]! : loginId;
   advance(world, at, rng);
-  const done = (w: World, answer: Answer) => ({ world: w, changed: !saved || !sameBut(saved, w), answer });
+  const quiet = req?.type === 'code' || req?.type === 'transfer' || req?.type === 'command' && QUIET.has(req.cmd?.type);
+  const teams = (w: World) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
+  const done = (w: World, answer: Answer) => {
+    const changed = !saved || !sameBut(saved, w), ids = new Set([...teams(world), ...teams(w)]);   // 抜けた後のチームにも知らせる
+    return { world: w, changed, answer, tell: changed && !quiet ? w.groups.filter(g => ids.has(g.id)).flatMap(g => g.live ?? []) : [] };
+  };
+  const secretOf = (n: number) => Array.from({ length: n }, () => LETTERS[Math.floor(rng() * LETTERS.length)]).join('');
+  const see = (w: World, user: string) => { for (const g of w.groups) g.live ??= secretOf(20); return viewFor(w, user, at); };
   const known = () => world.users.some(u => u.id === userId);
   if (req?.type === 'signup') {
-    if (known()) return done(world, { ok: true, result: { type: 'done' }, view: viewFor(world, userId, at) });
+    if (known()) return done(world, { ok: true, result: { type: 'done' }, view: see(world, userId) });
     const draft = structuredClone(world), name = typeof req.name === 'string' ? req.name.trim() : '';
     if (!name || name.length > CONFIG.limits.name) return done(world, { ok: false, reason: `なまえは1〜${CONFIG.limits.name}文字で` });
     draft.users.push({ id: userId, name, color: COLORS[draft.users.length % COLORS.length]! });
@@ -55,29 +72,29 @@ export function serve(saved: World | null, loginId: string, req: Request, now: n
       }
     } catch (e) { if (!(e instanceof Rejected)) throw e; return done(world, { ok: false, reason: e.message }); }
     advance(draft, at, rng);
-    return done(draft, { ok: true, result: { type: 'done' }, view: viewFor(draft, userId, at) });
+    return done(draft, { ok: true, result: { type: 'done' }, view: see(draft, userId) });
   }
   if (req?.type === 'transfer') {
     if (known()) return done(world, { ok: false, reason: 'この端末はもう登録されています' });
     const code = plain(req.code), owner = code.length === 16 ? Object.keys(world.codes ?? {}).find(u => world.codes![u] === code) : undefined;
     if (!owner) return done(world, { ok: false, reason: 'コードが違います' });
     const draft = structuredClone(world); draft.links = { ...draft.links, [loginId]: owner };
-    return done(draft, { ok: true, result: { type: 'done' }, view: viewFor(draft, owner, at) });
+    return done(draft, { ok: true, result: { type: 'done' }, view: see(draft, owner) });
   }
   if (!known()) return done(world, { needSignup: true });
   if (req?.type === 'code') {
-    const code = world.codes?.[userId] ?? Array.from({ length: 16 }, () => LETTERS[Math.floor(rng() * LETTERS.length)]).join('');
+    const code = world.codes?.[userId] ?? secretOf(16);
     const draft = structuredClone(world); draft.codes = { ...draft.codes, [userId]: code };
     return done(draft, { code: spaced(code) });
   }
-  if (req?.type !== 'command') return done(world, { ok: true, result: { type: 'done' }, view: viewFor(world, userId, at) });
-  const cmd = req.cmd, refuse = (reason: string) => done(world, { ok: false, reason, view: viewFor(world, userId, at) });
+  if (req?.type !== 'command') return done(world, { ok: true, result: { type: 'done' }, view: see(world, userId) });
+  const cmd = req.cmd, refuse = (reason: string) => done(world, { ok: false, reason, view: see(world, userId) });
   if (!cmd || typeof cmd.id !== 'string' || cmd.id.length > 80 || !Object.hasOwn(KNOWN, cmd.type) || !wellFormed(cmd as unknown as Record<string, unknown>)) return refuse(BROKEN);
   const draft = structuredClone(world);
   try {
     // 二重送信の見分けは人ごと。ほかの人の id と重なっても、結果が混ざらない
     const result = apply(draft, userId, { ...cmd, id: `${userId}:${cmd.id}` }, at, rng);
-    return done(draft, { ok: true, result, view: viewFor(draft, userId, at) });
+    return done(draft, { ok: true, result, view: see(draft, userId) });
   } catch (e) {
     return refuse(e instanceof Rejected ? e.message : BROKEN);   // 形のおかしな操作も、状態を変えずに断る
   }
