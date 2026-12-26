@@ -15,7 +15,7 @@ import { playUse } from './use.js';
 import { coin, esc, icon, sword } from './html.js';
 import { battleFrame, reportHtml } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
-import { meBody, settingsHtml } from './screens/me.js';
+import { apNow, meBody, settingsHtml } from './screens/me.js';
 import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, slotOf, SLOTS, subHtml, tasksFrame, UNSET, type SlideKind, type SlotId } from './screens/tasks.js';
 import { bagHtml, gachaHtml, type PrizeView } from './screens/items.js';
 import { coinRange, subName, subsHtml } from './screens/subs.js';
@@ -43,6 +43,8 @@ let { tab, room, page, depth } = placeInHistory();   // room: 中に入ってい
 const here = (): Place => ({ tab, room, page, depth });
 history.replaceState(here(), '');
 let openId: string | null = null;
+const apAdd = new Map<string, number>();          // テスト用のAPの増減。続けて押した分をまとめて送る
+let apTimer = 0;
 let sub: 'quest' | 'monster' = 'quest';           // 討伐の中の切り替え
 let memoOpen: SlideKind | null = null;           // 一言の欄を開いているカード
 let redo: SlotId | null = null;                  // 記録ずみの物を直しているカード
@@ -114,7 +116,7 @@ function render(toEnd = false) {
   else if (tab === 'battle') renderBoard(body);
   else if (tab === 'chat') put(body, g ? teamBody(view, g, remote) : noticeBody(view, noticeSince));
   else if (tab === 'stats') put(body, statsBody(view));
-  else put(body, meBody(view, openId, remote ? null : testNote()));
+  else put(body, meBody(view, openId, remote ? null : testNote(), apAdd));
   if (moved) body.scrollTop = 0;
   renderPage(tab === 'chat' ? g : null, toEnd);
   if (listing && sub === 'quest') startSparks(); else stopSparks();
@@ -369,6 +371,12 @@ function needAp() { toast('力が足りない。先に記録しよう'); $('body
 function openMemo(kind: SlideKind) { memoOpen = kind; render(); const el = document.getElementById(`memo-${kind}`); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'nearest' }); }
 /** 賛成した後。追放が決まっていれば、それを知らせる */
 function told(to: string, name: string) { render(); toast(group().members.some(m => m.id === to) ? '賛成した' : `${esc(name)}を追放した`); }
+/** 送っている間に押された分は、次にまとめて送る */
+async function sendAp() {
+  if (sending.has('ap')) { apTimer = window.setTimeout(sendAp, 200); return; }
+  await once('ap', async () => { for (const [groupId, by] of [...apAdd]) { if (!by) continue; await send({ type: 'test.ap', groupId, by }); apAdd.set(groupId, (apAdd.get(groupId) ?? 0) - by); } });
+  render();
+}
 let pokeRoom = '';
 let inviteLink = '', codeText = '';
 /** Android の Chrome などは、追加の画面をこちらから出せる */
@@ -416,6 +424,11 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   back: async () => { if (!busy || await letFinish()) history.back(); },
   'close-page': closePage,
   record: toTasks,
+  ap: (v, id) => {
+    const now = apNow(view, id, apAdd), next = Math.min(CONFIG.testApMax, Math.max(0, now + Number(v)));
+    apAdd.set(id, (apAdd.get(id) ?? 0) + next - now); render();
+    clearTimeout(apTimer); apTimer = window.setTimeout(sendAp, 350);
+  },
   settings: () => modal(settingsHtml(remote, codeSaved())),
   sound: () => { toggleSound(); modal(settingsHtml(remote, codeSaved())); },
   sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },

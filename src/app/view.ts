@@ -8,7 +8,7 @@ import { KIND_LABEL, publicText, type RecordKind } from '../domain/records.js';
 import { itemDays, itemName, type Item } from '../domain/items.js';
 import { walletOf } from './find.js';
 import { progress, replyTo, sleeperOf, soloSubs, teamKey, teamSub } from './subs.js';
-import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type Exit, type User, type Vote, type World, votesFor } from './world.js';
+import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type Exit, type User, type Vote, type World, isOwner, votesFor } from './world.js';
 
 export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
@@ -59,6 +59,7 @@ export interface CareerView {
 export interface CardView { id: TaskId; expect: number; mark: string; got: number | null }
 export interface AppView {
   live: string[];                    // 自分のチームの知らせを受け取る合言葉。仮サーバーでは空
+  owner: boolean;                    // 動作確認の道具を出すか
   me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; cards: CardView[];
   notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; career: CareerView;
   wallet: { coins: number; tickets: number; items: (Item & { left: number })[]; seals: Record<string, number> };   // 期限が近い順。じぶんの分だけ
@@ -177,7 +178,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
 
   return {
     live: w.groups.filter(g => mine.includes(g.id)).flatMap(g => g.live ?? []),
-    me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
+    owner: isOwner(w, userId), me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
     goal: w.goals[userId] ?? null, career, wallet: { coins: bag.coins, tickets: bag.tickets, items, seals: bag.seals },
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),
     cards: TASKS.map(t => { const { kind } = cardOf(userId, today, t.id);

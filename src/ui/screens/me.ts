@@ -1,6 +1,7 @@
 import type { AppView } from '../../app/view.js';
 import type { StoredRecord } from '../../app/world.js';
 import { formatDelta, KIND_LABEL, publicText } from '../../domain/records.js';
+import { CONFIG } from '../../config.js';
 import { byDay, esc, icon, time } from '../html.js';
 import { soundOn } from '../sound.js';
 import { spriteSvg } from '../sprites.js';
@@ -30,10 +31,18 @@ function goalHtml(v: AppView): string {
     ${g.kg === null ? '' : `<div class="now-kg"><b>${g.kg}<small>kg</small></b><span>${rest === null ? '体重を記録すると、あとどれくらいか出ます' : reached ? '届いた！' : `あと ${rest.toFixed(1)}kg`}</span></div>`}</section>`;
 }
 
+/** 動作確認用。apAdd は、押したけれどまだ送っていない分 */
+function apHtml(v: AppView, apAdd: Map<string, number>): string {
+  const key = (g: string, by: number, n: number) => `<button data-do="ap" data-id="${g}" data-value="${by}" aria-label="APを${Math.abs(by)}${by > 0 ? '増やす' : '減らす'}" ${by > 0 ? n >= CONFIG.testApMax ? 'disabled' : '' : n <= 0 ? 'disabled' : ''}>${by > 0 ? '+' : '−'}${Math.abs(by)}</button>`;
+  return `<section class="ap-tool"><h2>AP（テスト用）</h2>${v.groups.map(g => { const n = apNow(v, g.id, apAdd); return `<div><small>${esc(g.name)}</small><span>${key(g.id, -10, n)}${key(g.id, -1, n)}<b>${n}</b>${key(g.id, 1, n)}${key(g.id, 10, n)}</span></div>`; }).join('')}</section>`;
+}
+export const apNow = (v: AppView, id: string, apAdd: Map<string, number>) => v.groups.find(g => g.id === id)!.members.find(m => m.id === v.me.id)!.ap + (apAdd.get(id) ?? 0);
+
 /** note は試作版の説明。本物のサーバーにつないでいる時は null */
-export function meBody(v: AppView, openId: string | null, note: string | null): string {
+export function meBody(v: AppView, openId: string | null, note: string | null, apAdd: Map<string, number>): string {
   const list = [...v.records].reverse().slice(0, 60);
   return `<div class="me"><section class="who"><span>${spriteSvg('hero', 4, v.me.color)}</span><b>${esc(v.me.name)}</b><button data-do="rename" aria-label="なまえを変える">${icon.pen}</button></section>
+    ${v.owner && v.groups.length ? apHtml(v, apAdd) : ''}
     ${goalHtml(v)}
     <section><h2>体重の推移</h2>${weightHtml(v)}</section>
     <section><h2>じぶんの記録</h2>${list.length ? byDay(list, r => r.day, v.today, r => `<button class="own" data-do="open" data-id="${r.id}" aria-expanded="${openId === r.id}"><span class="tag">${KIND_LABEL[r.input.kind]}</span><span>${esc(ownText(r))}${r.shared ? '' : '<small>仲間には見せていない</small>'}</span><time>${time(r.at)}</time></button>

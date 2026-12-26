@@ -29,6 +29,7 @@ export type Command = { id: string } & (
   | { type: 'item.use'; groupId: string; itemId: string }
   | { type: 'tab.read'; groupId: string; tab: ReadId }
   | { type: 'notice.read' }
+  | { type: 'test.ap'; groupId: string; by: number }     // 動作確認用。最初に登録した人だけ
 );
 export type Result =
   | { type: 'done' }

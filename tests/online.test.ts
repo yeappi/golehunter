@@ -73,4 +73,10 @@ describe('本物のサーバー', () => {
     expect(ask('b', { type: 'command', cmd: { id: 'read', type: 'tab.read', groupId: g.id, tab: 'chat' } }).tell).toEqual([]);
     expect(ask('b', { type: 'command', cmd: { id: 'bye', type: 'group.leave', groupId: g.id } }).tell).toEqual([g.live!]);
   });
+  test('APの増減は、最初に登録した人だけ。0〜99に収まる', () => {
+    const g = w!.groups[0]!.id, c = w!.groups.find(x => x.name === 'うの隊')!.id, ap = () => w!.members.find(m => m.groupId === g && m.userId === 'a')!.ap;
+    const was = ap(); expect(cmd('a', { type: 'test.ap', groupId: g, by: 5 }).ok).toBe(true); expect(ap()).toBe(was + 5);
+    cmd('a', { type: 'test.ap', groupId: g, by: 1000 }); expect(ap()).toBe(99); cmd('a', { type: 'test.ap', groupId: g, by: -1000 }); expect(ap()).toBe(0);
+    expect(cmd('c', { type: 'test.ap', groupId: c, by: 5 }).ok).toBe(false); expect(cmd('a', { type: 'test.ap', groupId: g, by: 'x' }).ok).toBe(false); expect(cmd('a', { type: 'test.ap', groupId: g, by: 0.5 }).ok).toBe(false);
+  });
 });

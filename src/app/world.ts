@@ -76,6 +76,8 @@ export interface World {
   links?: Record<string, string>;     // 引き継いだ端末のログイン → 利用者
 }
 
+/** 最初に登録した人。動作確認の道具を使える */
+export const isOwner = (w: World, userId: string) => w.users[0]?.id === userId;
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
   records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], strongs: [], bets: [], subs: {}, teamDone: {}, done: [] });
 
@@ -566,6 +568,13 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       }
       w.uses.push({ id: newId(w, 'u'), groupId: q.groupId, userId: actor, questId: q.id, at: now, kind: item.kind, grade: item.grade, ok });
       return { type: 'use', ok };
+    }
+    case 'test.ap': {
+      const m = memberOf(w, cmd.groupId, actor);
+      if (!isOwner(w, actor)) throw new Rejected('使えません');
+      if (!Number.isInteger(cmd.by)) throw new Rejected('数字を確かめてね');
+      m.ap = Math.min(CONFIG.testApMax, Math.max(0, m.ap + cmd.by));
+      return done;
     }
     case 'notice.read': w.reads[`${actor}::notice`] = now; return done;
     case 'tab.read':
