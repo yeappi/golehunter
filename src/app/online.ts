@@ -6,8 +6,10 @@ import { viewFor, type AppView } from './view.js';
 import { advance, apply, emptyWorld, joinGroup, startQuest, upgrade, type World } from './world.js';
 import { dayKey } from '../domain/day.js';
 import { newId } from './find.js';
+import { addSub, dropSubs, pushOf, validSub, type PushKind, type PushSub } from './push.js';
 
-export type Request = { type: 'view' } | { type: 'command'; cmd: Command } | { type: 'signup'; name: string; code?: string } | { type: 'code' } | { type: 'transfer'; code: string };
+export type Request = { type: 'view' } | { type: 'command'; cmd: Command } | { type: 'signup'; name: string; code?: string } | { type: 'code' } | { type: 'transfer'; code: string }
+  | { type: 'push.on'; sub: PushSub } | { type: 'push.off'; endpoint: string } | { type: 'push.kind'; kind: PushKind; on: boolean };
 export type Answer = { needSignup: true } | { code: string } | { ok: true; result: Result; view: AppView } | { ok: false; reason: string; view?: AppView };
 /** 画面から送ってよい操作。これ以外は受け付けない */
 const KNOWN: Record<Command['type'], true> = { 'profile.rename': true, 'goal.set': true, 'group.create': true, 'group.invite': true, 'group.join': true, 'group.leave': true, 'vote.start': true, 'vote.agree': true,
@@ -48,7 +50,7 @@ export function serve(saved: World | null, loginId: string, req: Request, now: n
   const at = Math.max(now, world.advancedAt);
   const userId = Object.hasOwn(world.links ?? {}, loginId) ? world.links![loginId]! : loginId;
   advance(world, at, rng);
-  const quiet = req?.type === 'code' || req?.type === 'transfer' || req?.type === 'command' && QUIET.has(req.cmd?.type);
+  const quiet = ['code', 'transfer', 'push.on', 'push.off', 'push.kind'].includes(req?.type) || req?.type === 'command' && QUIET.has(req.cmd?.type);
   const teams = (w: World) => w.members.filter(m => m.userId === userId).map(m => m.groupId);
   const done = (w: World, answer: Answer) => {
     const changed = !saved || !sameBut(saved, w), ids = new Set([...teams(world), ...teams(w)]);   // 抜けた後のチームにも知らせる
@@ -86,6 +88,14 @@ export function serve(saved: World | null, loginId: string, req: Request, now: n
     const code = world.codes?.[userId] ?? secretOf(16);
     const draft = structuredClone(world); draft.codes = { ...draft.codes, [userId]: code };
     return done(draft, { code: spaced(code) });
+  }
+  if (req?.type === 'push.on' || req?.type === 'push.off' || req?.type === 'push.kind') {
+    const draft = structuredClone(world), ok = () => done(draft, { ok: true, result: { type: 'done' }, view: see(draft, userId) });
+    if (req.type === 'push.on') { if (!validSub(req.sub)) return done(world, { ok: false, reason: 'この端末には送れません', view: see(world, userId) }); addSub(draft, userId, req.sub, at); return ok(); }
+    if (req.type === 'push.off') { dropSubs(draft, x => x.userId === userId && x.sub.endpoint === req.endpoint); return ok(); }
+    if (!Object.hasOwn(CONFIG.push.kinds, req.kind)) return done(world, { ok: false, reason: BROKEN, view: see(world, userId) });
+    const p = pushOf(draft), off = (p.off[userId] ?? []).filter(k => k !== req.kind); p.off[userId] = req.on === true ? off : [...off, req.kind];
+    return ok();
   }
   if (req?.type !== 'command') return done(world, { ok: true, result: { type: 'done' }, view: see(world, userId) });
   const cmd = req.cmd, refuse = (reason: string) => done(world, { ok: false, reason, view: see(world, userId) });

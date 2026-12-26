@@ -2,7 +2,7 @@
 import type { Command } from '../../app/commands.js';
 import type { Answer, Request } from '../../app/online.js';
 import type { AppView } from '../../app/view.js';
-import type { Backend, Reply } from '../backend.js';
+import type { Backend, PushRequest, Reply } from '../backend.js';
 import { token } from './auth.js';
 import { Live } from './live.js';
 
@@ -34,6 +34,7 @@ export class RemoteBackend implements Backend {
   }
   /** 引き継ぎコード。つながらなければ null */
   async code(): Promise<string | null> { const a = await this.ask({ type: 'code' }).catch(() => null); return a && 'code' in a ? a.code : null; }
+  async push(req: PushRequest): Promise<Reply | null> { const a = await this.ask(req).catch(() => null); return a && 'view' in a && a.view ? a as Reply : null; }
   async view(): Promise<AppView> {
     const a = await this.ask({ type: 'view' });
     if ('view' in a && a.view) return a.view;

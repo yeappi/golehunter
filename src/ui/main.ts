@@ -3,6 +3,9 @@ import type { AppView, GroupView, SubView } from '../app/view.js';
 import { CONFIG, HUNGER_FOODS, LINES, NO_MEAL, POKES, TABS, type ItemKind, type PageId, type TabId } from '../config.js';
 import type { RecordInput } from '../domain/records.js';
 import { logout } from '../data/remote/auth.js';
+import { pushKeep, pushMode, pushStart, pushStop, type PushMode } from '../data/remote/push.js';
+import type { PushKind, PushSub } from '../app/push.js';
+import type { PushRequest } from '../data/backend.js';
 import { start, versionNow } from './start.js';
 import { gradeOf, risesOf } from '../domain/cards.js';
 import { DAY_MS, addDays, dayStart } from '../domain/day.js';
@@ -15,7 +18,7 @@ import { playUse } from './use.js';
 import { coin, esc, icon, sword } from './html.js';
 import { battleFrame, reportHtml } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
-import { apNow, meBody, settingsHtml } from './screens/me.js';
+import { apNow, meBody, pushHtml, settingsHtml } from './screens/me.js';
 import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, slotOf, SLOTS, subHtml, tasksFrame, UNSET, type SlideKind, type SlotId } from './screens/tasks.js';
 import { bagHtml, gachaHtml, type PrizeView } from './screens/items.js';
 import { coinRange, subName, subsHtml } from './screens/subs.js';
@@ -45,6 +48,9 @@ history.replaceState(here(), '');
 let openId: string | null = null;
 const apAdd = new Map<string, number>();          // テスト用のAPの増減。続けて押した分をまとめて送る
 let apTimer = 0;
+let pushNow: PushMode = 'none';                   // この端末の通知
+const iphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+const settings = () => settingsHtml(remote, codeSaved(), view.push.key ? pushNow : null);
 let sub: 'quest' | 'monster' = 'quest';           // 討伐の中の切り替え
 let memoOpen: SlideKind | null = null;           // 一言の欄を開いているカード
 let redo: SlotId | null = null;                  // 記録ずみの物を直しているカード
@@ -114,7 +120,7 @@ function render(toEnd = false) {
 
   if (fighting) { if (moved) { painted.delete(body); put(body, battleFrame); } renderBattle(moved); }
   else if (tab === 'battle') renderBoard(body);
-  else if (tab === 'chat') put(body, g ? teamBody(view, g, remote) : noticeBody(view, noticeSince));
+  else if (tab === 'chat') put(body, g ? teamBody(view, g, remote) : noticeBody(view, noticeSince, !!view.push.key && pushNow === 'off'));
   else if (tab === 'stats') put(body, statsBody(view));
   else put(body, meBody(view, openId, remote ? null : testNote(), apAdd));
   if (moved) body.scrollTop = 0;
@@ -379,6 +385,19 @@ async function sendAp() {
   await once('ap', async () => { for (const [groupId, by] of [...apAdd]) { if (!by) continue; await send({ type: 'test.ap', groupId, by }); apAdd.set(groupId, (apAdd.get(groupId) ?? 0) - by); } });
   render();
 }
+async function sendPush(req: PushRequest): Promise<boolean> {
+  const r = await backend.push?.(req); if (r) take(r.view);
+  if (!r?.ok) toast(r ? esc(r.reason) : 'つながりません。もう一度ためしてね');
+  return !!r?.ok;
+}
+async function endPush() { const endpoint = await pushStop().catch(() => null); if (endpoint) await sendPush({ type: 'push.off', endpoint }); pushNow = await pushMode(); }
+/** 通知を押して開いた時の行き先。もういないチームなら何もしない */
+async function openFrom(where: string) {
+  const [kind = '', id = ''] = where.split(':'), here = view.groups.some(g => g.id === id);
+  if ($<HTMLDialogElement>('modal').open) closeModal();
+  if (kind === 'quest') await toTasks(); else if (kind === 'notice') await go('chat');
+  else if (kind === 'battle' && here) await enter('battle', id); else if (kind === 'talk' && here) await actions.talk!('', id, document.body);
+}
 let pokeRoom = '';
 let inviteLink = '', codeText = '';
 /** Android の Chrome などは、追加の画面をこちらから出せる */
@@ -431,8 +450,8 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     apAdd.set(id, (apAdd.get(id) ?? 0) + next - now); render();
     clearTimeout(apTimer); apTimer = window.setTimeout(sendAp, 350);
   },
-  settings: () => modal(settingsHtml(remote, codeSaved())),
-  sound: () => { toggleSound(); modal(settingsHtml(remote, codeSaved())); },
+  settings: () => modal(settings()),
+  sound: () => { toggleSound(); modal(settings()); },
   sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },
   task: v => recordSlide(v as SlideKind),
   weigh: () => once('weight', () => forms.weight!()),
@@ -490,10 +509,19 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
     if (v === 'stay') el.textContent = 'コピーした'; else { closeModal(); toast('コピーした。メモなどに貼っておいて'); }
   },
   logout: () => modal(`<h2>ログアウトする？</h2><p>引き継ぎコードを控えていないと、<b>二度と戻れません。</b></p><button class="hot" data-do="close">やめる</button><button data-do="logout-sure">ログアウト</button>`),
-  'logout-sure': () => { storage?.removeItem(SAVED); logout(); },
+  'logout-sure': async () => { await endPush(); storage?.removeItem(SAVED); logout(); },
+  push: () => modal(pushHtml(view, pushNow, iphone())),
+  'push-on': () => once('push', async () => {
+    const sub = await pushStart(view.push.key!).catch(() => null); pushNow = await pushMode();
+    if (sub && !await sendPush({ type: 'push.on', sub })) { await pushStop(); pushNow = 'off'; }
+    else if (!sub && pushNow === 'off') toast('オンにできなかった。もう一度ためしてね');
+    render(); modal(pushHtml(view, pushNow, iphone()));
+  }),
+  'push-off': () => once('push', async () => { await endPush(); render(); closeModal(); toast('この端末の通知を切った'); }),
+  'push-kind': (kind, on) => once('push', async () => { if (await sendPush({ type: 'push.kind', kind: kind as PushKind, on: !!on })) modal(pushHtml(view, pushNow, iphone())); }),
   install: async () => {
     if (installer) { closeModal(); await installer.prompt(); installer = null; return; }
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+    const ios = iphone();
     if (!ios) { modal('<h2>ホーム画面に追加</h2><p>ブラウザの<b>メニュー</b>を開いて、<b>「ホーム画面に追加」</b>か「アプリをインストール」を選ぶ。</p><button data-do="close" class="hot">OK</button>'); return; }
     // iPhone のホーム画面版は Safari と保存場所が別。引き継ぎコードを先に控えてもらう
     const how = 'Safari の<b>共有ボタン</b>から<b>「ホーム画面に追加」</b>を選ぶ', code = remote ? await backend.code?.() : null;
@@ -573,6 +601,14 @@ if (backend.isNew) modal(`<h2>みんなで倒す</h2><p>食事や今日の動き
 else void markRead();
 
 if (joined) toast(esc(joined));
+if (remote) void (async () => {
+  pushNow = await pushMode(); if (tab === 'chat' && !busy) render();
+  const sub: PushSub | null = view.push.key ? await pushKeep(view.push.key).catch(() => null) : null;
+  if (sub) await backend.push?.({ type: 'push.on', sub });
+})();
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.open === 'string') void openFrom(e.data.open); });
+{ const url = new URL(location.href), where = url.searchParams.get('open');
+  if (where) { url.searchParams.delete('open'); history.replaceState(history.state, '', url); void openFrom(where); } }
 // 新しい版が出ていたら、手が空いている時に読み込み直す
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return;

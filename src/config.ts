@@ -54,6 +54,12 @@ export const CONFIG = {
   item: { days: 7, rates: [0.05, 0.2, 0.5] as const, mergeFrom: 3 },
   groupSlots: 3,
   groupMembers: 8, inviteDays: 7, voteHours: 24, testApMax: 99,
+  // スマホへの通知。slots はまとめを送る時刻、quietUntil は夜中（0時〜）に鳴らさない終わり、freshHours より古い物は送らない
+  push: {
+    kinds: { poke: '煽り', talk: '応援と返事', help: '力と置き土産', approve: '承認と投票', battle: '討伐の勝敗', bundle: 'いいねと会話のまとめ', remind: '22時の声かけ' } as const,
+    slots: [7, 10, 13, 16, 19, 22] as const, remindHour: 22, quietUntil: 7, pokeHours: 3, freshHours: 12, devices: 5, atOnce: 3,
+    hosts: ['fcm.googleapis.com', 'push.apple.com', 'push.services.mozilla.com', 'notify.windows.com'] as const,
+  },
   // 敵の体力は何人でも base 人分。かわりに1人の攻撃力を人数で変える（1人、2人…8人）。人が多いほど、全員でやれば有利
   team: { base: 4, power: [6.5, 2.3, 1.4, 1, 0.8, 0.62, 0.52, 0.44] as const },
   limits: { message: 500, meal: 500, memo: 60, name: 12, groupName: 16, goal: 40, minutes: 1440, kgMin: 20, kgMax: 300 },

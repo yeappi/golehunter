@@ -1,7 +1,9 @@
 import type { AppView } from '../../app/view.js';
+import type { PushKind } from '../../app/push.js';
 import type { StoredRecord } from '../../app/world.js';
 import { formatDelta, KIND_LABEL, publicText } from '../../domain/records.js';
 import { CONFIG } from '../../config.js';
+import type { PushMode } from '../../data/remote/push.js';
 import { byDay, esc, icon, time } from '../html.js';
 import { soundOn } from '../sound.js';
 import { spriteSvg } from '../sprites.js';
@@ -51,7 +53,17 @@ export function meBody(v: AppView, openId: string | null, note: string | null, a
 }
 
 /** 歯車の中。saved は引き継ぎコードを控えたか */
-export const settingsHtml = (remote: boolean, saved: boolean) => `<h2>設定</h2><div class="settings">
+export const settingsHtml = (remote: boolean, saved: boolean, push: PushMode | null) => `<h2>設定</h2><div class="settings">
   <button class="ask" data-do="sound" aria-pressed="${soundOn()}"><b>効果音</b><span class="now">${soundOn() ? 'オン' : 'オフ'}${soundOn() ? icon.sound : icon.mute}</span></button>
+  ${push ? `<button class="ask" data-do="push"><b>通知</b><span class="now">${push === 'on' ? 'オン' : 'オフ'}${icon.next}</span></button>` : ''}
   <button class="ask install" data-do="install"><b>ホーム画面に追加</b>${icon.next}</button>
   ${remote ? `<button class="ask" data-do="code"><span><b>引き継ぎコード</b>${saved ? '' : '<small>まだ控えていない。データが消えると戻れない</small>'}</span>${icon.next}</button><button class="ask" data-do="logout"><b>ログアウト</b>${icon.next}</button>` : ''}</div><button data-do="close">閉じる</button>`;
+
+/** 通知の設定。使えない端末には、使えるようにする方法を出す */
+export function pushHtml(v: AppView, mode: PushMode, ios: boolean): string {
+  const end = '<button data-do="close">閉じる</button>';
+  if (mode === 'none') return `<h2>通知</h2><p>${ios ? 'iPhone は、<b>ホーム画面に追加した版</b>で使えます。' : 'このブラウザでは使えません。'}</p>${ios ? '<button class="hot" data-do="install">ホーム画面に追加</button>' : ''}${end}`;
+  if (mode === 'denied') return `<h2>通知</h2><p>端末の設定で止められています。設定アプリから、golehunter の通知を許可してね。</p>${end}`;
+  if (mode === 'off') return `<h2>通知</h2><p>煽り、承認待ち、勝敗が、閉じていても届く。</p><button class="hot" data-do="push-on">オンにする</button>${end}`;
+  return `<h2>通知</h2><div class="settings">${(Object.keys(CONFIG.push.kinds) as PushKind[]).map(k => { const on = !v.push.off.includes(k); return `<button class="ask" data-do="push-kind" data-value="${k}" data-id="${on ? '' : '1'}" aria-pressed="${on}"><b>${CONFIG.push.kinds[k]}</b><span class="now">${on ? 'オン' : 'オフ'}</span></button>`; }).join('')}</div><p class="hint">0時から7時までは鳴らしません。</p><button data-do="push-off">この端末の通知を切る</button>${end}`;
+}

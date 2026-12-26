@@ -1,28 +1,11 @@
 // Vercel のサーバー側。ログインを確かめ、状態を読んで、ルールを通して、書き戻す
 import { serve, type Request as Body } from '../src/app/online.js';
+import { pushDue } from '../src/app/push.js';
 import { liveTopic, SUPABASE } from '../src/config.js';
+import { json, pushSecret, pushTopic, rng, rpc, secret, tell } from './_store.js';
 
 declare const process: { env: Record<string, string | undefined> };
-const secret = () => process.env.SUPABASE_SERVICE_ROLE_KEY;
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
-async function rpc(name: string, args: object): Promise<unknown> {
-  const key = secret()!;
-  const r = await fetch(`${SUPABASE.url}/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(args),
-    headers: { apikey: key, 'content-type': 'application/json', ...(key.startsWith('sb_') ? {} : { authorization: `Bearer ${key}` }) } });
-  if (!r.ok) throw new Error(`${name} ${r.status}`);
-  return r.json();
-}
-/** 「変わった」とだけ知らせる。中身は送らず、受け取った画面が自分の分を取りに来る。失敗しても保存は済んでいる */
-async function tell(codes: string[], from: unknown): Promise<void> {
-  try {
-    const r = await fetch(`${SUPABASE.url}/realtime/v1/api/broadcast`, { method: 'POST', signal: AbortSignal.timeout(1500), headers: { apikey: secret()!, 'content-type': 'application/json' },
-      body: JSON.stringify({ messages: codes.map(c => ({ topic: liveTopic(c), event: 'changed', payload: { from: typeof from === 'string' ? from.slice(0, 40) : '' } })) }) });
-    if (!r.ok) console.error(`tell ${r.status}`);
-  } catch (e) { console.error('tell', String(e)); }
-}
-/** 招待や引き継ぎのコードにも使うので、予想できない乱数にする */
-const rng = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 /** 鍵があって、匿名ログインが有効な時だけ、本物のサーバーとして動く */
 export async function GET(): Promise<Response> {
   if (!secret()) return json({ online: false });
@@ -46,7 +29,9 @@ export async function POST(request: Request): Promise<Response> {
     const saved = await rpc('golehunter_load', {}) as { version: number; world: never } | null;
     const out = serve(saved?.world ?? null, userId, body as Body, Date.now(), rng);
     if (!out.changed || await rpc('golehunter_save', { expected: saved?.version ?? 0, next: out.world })) {
-      if (out.changed && out.tell.length) await tell(out.tell, tab);
+      const topics = out.changed ? out.tell.map(liveTopic) : [];
+      if (topics.length && pushSecret() && pushDue(out.world, Date.now())) topics.push(await pushTopic());   // 送る物がある時だけ、LIFEBOOK を起こす
+      if (topics.length) await tell(topics, tab);
       return json(out.answer);
     }
   }

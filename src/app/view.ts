@@ -9,6 +9,7 @@ import { itemDays, itemName, type Item } from '../domain/items.js';
 import { walletOf } from './find.js';
 import { progress, replyTo, sleeperOf, soloSubs, teamKey, teamSub } from './subs.js';
 import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type Exit, type User, type Vote, type World, isOwner, votesFor } from './world.js';
+import type { PushKind } from './push.js';
 
 export interface FeedItem { id: string; userId: string; at: number; kind: RecordKind; text: string; likes: number; liked: boolean; mine: boolean; woke: boolean }   // woke: その日の1件目
 export interface PokeView { id: string; from: string; to: string; at: number; line: number; text: string; today: boolean }
@@ -59,6 +60,7 @@ export interface CareerView {
 export interface CardView { id: TaskId; expect: number; mark: string; got: number | null }
 export interface AppView {
   live: string[];                    // 自分のチームの知らせを受け取る合言葉。仮サーバーでは空
+  push: { key: string | null; off: PushKind[] };   // key は、送る側（LIFEBOOK）がつながるまで null
   owner: boolean;                    // 動作確認の道具を出すか
   me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; cards: CardView[];
   notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; career: CareerView;
@@ -178,6 +180,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
 
   return {
     live: w.groups.filter(g => mine.includes(g.id)).flatMap(g => g.live ?? []),
+    push: { key: w.push?.key ?? null, off: w.push?.off[userId] ?? [] },
     owner: isOwner(w, userId), me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
     goal: w.goals[userId] ?? null, career, wallet: { coins: bag.coins, tickets: bag.tickets, items, seals: bag.seals },
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),

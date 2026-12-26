@@ -10,6 +10,7 @@ import { between, type Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
 import { groupsOf, newId, questOf, reaches, walletOf } from './find.js';
 import { claimSubs, dealSubs, type SubState } from './subs.js';
+import type { PushState } from './push.js';
 
 export { groupsOf, questOf, reaches };
 
@@ -71,7 +72,7 @@ export interface World {
   subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
   teamDone: Record<string, number>;   // `${groupId}:${日}` → みんな用を達成した時刻
   done: { id: string; result: Result }[];
-  invites?: Invite[]; votes?: Vote[]; exits?: Exit[];
+  invites?: Invite[]; votes?: Vote[]; exits?: Exit[]; push?: PushState;
   codes?: Record<string, string>;     // 利用者 → 引き継ぎコード。本人にだけ渡す
   links?: Record<string, string>;     // 引き継いだ端末のログイン → 利用者
 }
