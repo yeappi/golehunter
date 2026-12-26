@@ -250,7 +250,7 @@ let busy = false;
 
 function renderBattle(fresh: boolean) {
   const g = group(); if (!g.quest) return;
-  if (fresh || !fight) { fight?.stop(); fight = new Fight({ me: view.me.id, group, send, busy: on => { busy = on; }, news, done: endFight }); }
+  if (fresh || !fight) { fight?.stop(); fight = new Fight({ me: view.me.id, group, send, busy: on => { busy = on; if (on) clearTimeout(readTimer); }, news, done: endFight }); }
   if (busy) return;
   fight.sync(view.today); $('bag').hidden = g.quest.status !== 'active';
   const n = view.wallet.items.length; $('bag-n').textContent = String(n); $('bag-n').hidden = !n; $('bag').classList.toggle('tonight', view.wallet.items.some(i => i.left === 1));
@@ -274,11 +274,13 @@ async function openBattle() {
   if (missed.length && g.quest?.id === missed.at(-1)!.questId) await actor.replay(missed, view.today); else render();
   if (reports.length) modal(`<h2>留守のあいだに</h2>${reports.slice(-3).reverse().map(r => reportHtml(g, r, view.today)).join('')}<button data-do="close" class="hot">OK</button>`);
 }
+let readTimer = 0;
 /** 1回の攻撃が終わった。倒していたら結果を出す */
 async function endFight(questId: string) {
   const g = group(), won = g.reports.find(x => x.kind === 'won' && x.questId === questId && x.at > g.battleReadAt);
-  await send({ type: 'tab.read', groupId: g.id, tab: 'battle' });
-  render();
+  render(); clearTimeout(readTimer);
+  // 「ここまで見た」は、次の攻撃を待たせないよう、手が止まってから送る
+  readTimer = window.setTimeout(async () => { await send({ type: 'tab.read', groupId: g.id, tab: 'battle' }); if (!busy) render(); }, won ? 0 : 1500);
   if (won) modal(`${reportHtml(group(), won, view.today)}<button data-do="close" class="hot">OK</button>`);
 }
 /** 承認する。最後の1人なら、その場で発動を見る */

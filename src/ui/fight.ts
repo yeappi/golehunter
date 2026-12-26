@@ -41,10 +41,12 @@ export class Fight {
     s.onFit = y => this.box.style.setProperty('--ey', `${y}px`); s.onHush = on => this.box.classList.toggle('hush', on);
     btn.addEventListener('pointerdown', e => {
       if (e.button) return;
+      btn.setPointerCapture(e.pointerId);         // 指が少しずれても、押し続けていることにする
       this.press(); clearTimeout(this.hold);
       this.hold = window.setTimeout(() => { if (this.pad === 'bet' || !this.running) return; this.holding = true; this.pressed?.(); }, 420);
     });
-    for (const n of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(n, () => { clearTimeout(this.hold); this.holding = false; });
+    this.box.addEventListener('contextmenu', e => e.preventDefault());
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(n, () => { clearTimeout(this.hold); this.holding = false; });
     btn.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !btn.dataset.do) { e.preventDefault(); this.press(); } });
     btn.addEventListener('click', e => { if (!e.detail && !btn.dataset.do) this.press(); });   // 読み上げソフトからの操作
   }
@@ -170,12 +172,12 @@ export class Fight {
     await s.hush(320, this.hold_, .95); s.flash = .15; s.shake = 18; sfx.crit(); this.box.classList.remove('reach', 'wild');
   }
   /** サイコロを3つ、順に止める。力1つ分の間は、止めると次が自動で回る */
-  private async throw(dice: readonly number[], p: Show) {
+  private async throw(dice: readonly number[], p: Show, early = false) {
     const s = this.stage, got: number[] = []; this.slots(got); this.box.classList.toggle('backspin', p.scene === 'reverse');
     for (let i = 0; i < 3; i++) {
       const near = i === 2 ? reachOf(dice) : null, hot = !!near;
       if (hot) { this.box.classList.add('reach'); this.shout(p.aura[2] >= 2 ? V.hot : V.reach, p.aura[2] >= 2 ? 2 : 0); sfx.reach(); s.zoom = .05; }
-      this.roll(hot); await this.until('spin'); wake();
+      this.roll(hot); if (i || !early) await this.until('spin'); wake();
       if (p.scene === 'stutter' && i === 1) { this.box.classList.add('freeze'); s.freeze = .38; await this.hold_(380); this.box.classList.remove('freeze'); }
       if (p.scene === 'nostop' && i === 2) await this.noStop();
       const slip = i === 2 && p.slide; this.land(slip || dice[i]!);
@@ -292,10 +294,11 @@ export class Fight {
         this.pressed = () => end(!this.quitting); $('stop').onclick = () => { wake(); end(false); };
       });
       $<HTMLButtonElement>('stop').disabled = true;
+      if (go) { this.box.classList.add('reach'); this.shout(V.hot, 0); this.roll(true); }   // 待つ間も回しておく
       const r = await this.host.send({ type: 'quest.bet', groupId: this.host.group().id, go });
-      if (r?.type !== 'bet') return close();
+      if (r?.type !== 'bet') { s.shout = 0; this.box.classList.remove('reach'); this.face(5); return close(); }
       if (go) {
-        this.box.classList.add('reach'); this.shout(V.hot, 0); this.roll(true); await this.until('spin'); s.shout = 0; this.box.classList.remove('reach');
+        await this.until('spin'); s.shout = 0; this.box.classList.remove('reach');
         this.land(r.die); this.slots([r.die]); this.setPad('run'); await this.wait(420);
         if (r.now) { sfx.up(3); s.flash = .06; this.mark(me, 3, String(r.now)); this.cheer(V.won, 2); await this.wait(620); }
       }
@@ -318,11 +321,13 @@ export class Fight {
     if (this.running) return;
     this.begin(); hitPad();
     const s = this.stage, g = this.host.group(), me = this.host.me, questId = this.quest.id, waiting = g.strong?.id;
-    const r = await this.host.send({ type: 'quest.attack', groupId: g.id });
-    if (r?.type !== 'attack') return this.end(questId);
+    // 返事を待つ間も、サイコロはもう回っている。その間に押したら、1つ目を止めたことにする
+    let early = false; this.roll(); this.pressed = () => { early = true; };
+    const r = await this.host.send({ type: 'quest.attack', groupId: g.id }); this.pressed = null;
+    if (r?.type !== 'attack') { this.holding = false; this.face(this.past[0]?.[2] ?? 1); return this.end(questId); }
     const a = r.attack, dice = a.dice!, p = showOf({ dice, level: a.level!, extra: a.extra }, R);   // 結果はもう確定して保存済み。以下は見せ方だけ
     this.ap--; s.steam = ''; s.gifts = s.gifts.filter(x => x !== me); this.setAura(0); this.setPad('run');
-    await this.omen(p); await this.throw(dice, p);
+    await this.omen(p); await this.throw(dice, p, early);
     await this.wait([90, 260, 480, 700][p.aura[2]]!);              // 出目が見えてから、当たるまでの間
     if (p.push) { sfx.found(); this.shout(p.aura[2] >= 2 ? V.hot : V.reach, p.aura[2] >= 2 ? 2 : 0); await this.until('push', 500, 2300); wake(); hitPad(true); sfx.beat(2); s.shout = 0; this.setPad('run'); }
     if (a.extra === 'double') await this.bet();
