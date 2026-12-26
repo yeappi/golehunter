@@ -7,6 +7,9 @@ import type { Attack } from './world.js';
 export type Command = { id: string } & (
   | { type: 'profile.rename'; name: string }
   | { type: 'goal.set'; kg: number | null; text: string }
+  | { type: 'body.set'; sex: 'm' | 'f'; cm: number; age: number; kg: number }
+  | { type: 'plan.set'; kcal: number; sure: boolean }     // 今日の食べる量。sure は、少なすぎる量のチェックを入れたか
+  | { type: 'plan.done'; done: boolean }
   | { type: 'group.create'; name: string }
   | { type: 'group.invite'; groupId: string }
   | { type: 'group.join'; code: string }
@@ -33,7 +36,7 @@ export type Command = { id: string } & (
 );
 export type Result =
   | { type: 'done' }
-  | { type: 'ap'; gained: number; drawn?: boolean; pillow?: number }   // drawn: この操作でカードを引いた。pillow: 枕元に置かれていた力
+  | { type: 'ap'; gained: number; drawn?: boolean; pillow?: number; expect?: number }   // drawn: この操作でカードを引いた。expect: そのカードの期待度。pillow: 枕元に置かれていた力
   | { type: 'group'; groupId: string }
   | { type: 'invite'; code: string }
   | { type: 'prize'; kind: ItemKind; item: Item } | { type: 'prize'; kind: 'seal'; enemyId: string }

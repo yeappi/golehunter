@@ -5,11 +5,20 @@ export const CONFIG = {
   // タスクカードの抽選。expect は画面に出す期待度。
   // odds は [上ぶれ, 期待どおり, ガセ, ハズレ] の割合（%）。ガセは0ではなく「期待より少ない」。under・as・over はそのAPの幅
   cards: [
-    { expect: 10, appear: 30, odds: [15, 70, 0, 15], under: [1, 1], as: [1, 2], over: [3, 10], pt: [3, 7], mark: '？' },
-    { expect: 30, appear: 35, odds: [15, 45, 30, 10], under: [1, 2], as: [3, 4], over: [5, 10], pt: [3, 7], mark: '？' },
-    { expect: 50, appear: 25, odds: [15, 50, 29, 6], under: [1, 4], as: [5, 6], over: [7, 10], pt: [8, 14], mark: '？？' },
-    { expect: 75, appear: 10, odds: [15, 60, 22, 3], under: [1, 6], as: [7, 9], over: [10, 10], pt: [16, 24], mark: '？？？' },
+    { expect: 10, appear: 30, odds: [15, 70, 0, 15], under: [1, 1], as: [1, 2], over: [3, 10] },
+    { expect: 30, appear: 35, odds: [15, 45, 30, 10], under: [1, 2], as: [3, 4], over: [5, 10] },
+    { expect: 50, appear: 25, odds: [15, 50, 29, 6], under: [1, 4], as: [5, 6], over: [7, 10] },
+    { expect: 75, appear: 10, odds: [15, 60, 22, 3], under: [1, 6], as: [7, 9], over: [10, 10] },
   ] as const,
+  // 食事と運動の間を空けなかった時のカード。日替わりの抽選には出ない
+  lowCard: { expect: 5, appear: 0, odds: [5, 85, 0, 10], under: [1, 1], as: [1, 1], over: [3, 10] } as const,
+  // 食事と運動の報酬。hours 空ければ high、空いていなければ low。highMax は食事と運動でそれぞれ、lowMax は合わせて1日の回数
+  spaced: { hours: 4, high: 50, highMax: 3, lowMax: 3 },
+  // 目標カード。expect は朝に決めた時の期待度、top は「できた」で届く1日の合計AP。
+  // 食べる量の線は標準の摂取量（基礎代謝×active）に対する割合で、stop・none・low は kcal。stop から none まで、ごほうびが指数関数（fade が大きいほど急）で減る
+  goal: { expect: 50, top: 30, doneHour: 20, active: 1.75, high: 1.7, warn: 0.8, check: 0.65, stop: { m: 1200, f: 1000 }, none: 800, low: 700, fade: 3, step: 50, meal: 700, adult: 18, thin: 18.5, waitMs: 3000 },
+  // 敵を止める力。1人が1日に need までためる。spaced は食事と運動の50%の回、once は体重・生活の動き・目標を決める・できた、social は応援・返事・会話・いいね
+  work: { need: 16, spaced: 3, once: 2, socialMax: 2 },
   // 上ぶれのうち、jackpot の割合で jackpotAp（全画面の演出）
   bonus: { jackpot: 0.4, jackpotAp: 10 },
   // 開封の演出。色が1段上がる割合は、当たりのほうを高くする（色が上がるほど信頼できる）
@@ -33,17 +42,17 @@ export const CONFIG = {
     bet: { win: [48, 40, 12], lose: [66.5, 33, .5], rounds: 3, waitMs: 180_000 },
     heal: { to: { me: 40, one: 35, all: 25 }, me: [40, 38, 22], one: [30, 45, 25] },   // 力 +1〜3 の割合。all は全員 +1
   },
-  // 敵が動く確率。その日のカードの敵ptのうち、未達成の割合がこの値「以下」なら（上から判定）
+  // 敵が動く確率。全員の「敵を止める力」のうち、足りない割合がこの値「以下」なら（上から判定）
   enemyActChance: [
-    { upTo: 0.15, chance: 0.05 },
-    { upTo: 0.35, chance: 0.15 },
-    { upTo: 0.6, chance: 0.35 },
-    { upTo: 0.85, chance: 0.55 },
-    { upTo: 1, chance: 0.75 },
+    { upTo: 0.05, chance: 0.05 },
+    { upTo: 0.2, chance: 0.2 },
+    { upTo: 0.4, chance: 0.4 },
+    { upTo: 0.7, chance: 0.6 },
+    { upTo: 1, chance: 0.8 },
   ],
   // 偶然出る承認攻撃。仲間の承認がそろうと発動し、3:50までにそろわなければ不発。need は引いた人以外のうちの割合
   strong: { chance: 0.02, min: 90, max: 110, need: 0.5 },
-  gaugePer: 250,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
+  gaugePer: 475,              // 1人あたりの体力これごとに、ゲージ1本（2〜5本）
   heal: { heal10: 27, heal20: 54 },   // 1人あたりの回復量
   guard: { days: 2, damageRate: 0.7 },
   maxDayCutsPerQuest: 1,
@@ -71,11 +80,11 @@ export const TABS = [
   { id: 'stats', name: '戦績' }, { id: 'me', name: 'じぶん' },
 ] as const;
 export type TabId = (typeof TABS)[number]['id'];
-/** 今日のカード（減量のテンプレ）。画面では、食事3枚を1つの枠で順に出す */
+/** 今日のカード（減量のテンプレ）。上から並ぶ順。何度も記録する物が上、1日1回の物が下 */
 export const TASKS = [
-  { id: 'activity', name: '生活の動き' }, { id: 'exercise', name: '追加の運動' }, { id: 'weight', name: '体重' },
-  { id: 'meal', name: '食事1回目' }, { id: 'meal2', name: '食事2回目' }, { id: 'meal3', name: '食事3回目' },
+  { id: 'goal', name: '今日の目標' }, { id: 'meal', name: '食事' }, { id: 'exercise', name: '追加の運動' }, { id: 'activity', name: '生活の動き' }, { id: 'weight', name: '体重' },
 ] as const;
+export type SlotId = (typeof TASKS)[number]['id'];
 /** グループごとに未読を数える画面 */
 export type ReadId = 'battle' | 'chat' | 'log';
 /** チームの入口から開く全画面 */
@@ -88,8 +97,8 @@ export const ACTIVITY_LEVELS = ['ほぼ寝てた', '座りが多め', '外出・
 /** 戦場。敵が出るたびに選び、直前と同じ場所は続けない。絵は ui/places.ts */
 export const PLACES = ['alley', 'roof', 'tatami', 'station', 'stall', 'works', 'forest', 'cave', 'volcano', 'snow', 'swamp', 'temple', 'desert', 'shrine'] as const;
 export type PlaceId = (typeof PLACES)[number];
-/** 食事の量。食べたカロリーは自分では当てにくいので、感覚で選ぶ */
-export const MEAL_SIZES = [['ひとくち', 'うまい棒'], ['おやつ', '菓子パン'], ['軽め', 'おにぎり'], ['ふつう', '定食'], ['多め', 'ラーメン'], ['がっつり', '特盛丼'], ['食べ放題', '焼肉']] as const;
+/** 食事の量。食べたカロリーは自分では当てにくいので、感覚で選ぶ。3つ目は目安の kcal で、今日の目標と比べる時だけ使う */
+export const MEAL_SIZES = [['ひとくち', 'うまい棒', 50], ['おやつ', '菓子パン', 300], ['軽め', 'おにぎり2個', 400], ['ふつう', '定食', 700], ['多め', 'ラーメン', 900], ['がっつり', '特盛丼', 1200], ['食べ放題', '焼肉', 1800]] as const;
 export const NO_MEAL = '食べてない';
 export const EXERCISE_LEVELS = ['軽め', 'ふつう', 'きつめ'] as const;
 /** まだ記録していない仲間を煽る言葉。順番は保存データが参照するので、足す時は後ろに */
@@ -126,10 +135,10 @@ export interface EnemyDef {
   actions: Record<EnemyAction, number>;    // 行動した時に何をするかの重み
 }
 export const ENEMIES: EnemyDef[] = [
-  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 755, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
-  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 1275, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
-  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 1010, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
-  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 485, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
+  { id: 'moth', name: '夜ふかしモス', stars: 2, appear: 40, days: 3, hp: 1435, actions: { heal10: 45, heal20: 20, guard: 25, cutDay: 10 } },
+  { id: 'daruma', name: 'ごろ寝ダルマ', stars: 4, appear: 30, days: 5, hp: 2425, actions: { heal10: 30, heal20: 35, guard: 30, cutDay: 5 } },
+  { id: 'ghost', name: 'あとでオバケ', stars: 3, appear: 25, days: 4, hp: 1920, actions: { heal10: 40, heal20: 15, guard: 20, cutDay: 25 } },
+  { id: 'gold', name: 'こぼれ星ぷに', stars: 1, appear: 5, days: 3, hp: 920, actions: { heal10: 70, heal20: 10, guard: 20, cutDay: 0 } },
 ];
 
 /** 本物のサーバー。どちらも公開してよい値（秘密の鍵は Vercel の環境変数にだけ置く） */

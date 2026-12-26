@@ -52,7 +52,7 @@ export function resized(q: Quest, members: number): Quest {
 export const daysLeft = (q: Quest, today: string) => Math.max(0, q.days - diffDays(q.startDay, today));
 export const isGuarded = (q: Quest, today: string) => diffDays(q.startDay, today) < q.guardUntil;
 
-/** 敵が動く確率。やらなかったカードの敵ptが多いほど上がる */
+/** 敵が動く確率。敵を止める力が足りないほど上がる */
 export const actChance = (missed: number) => CONFIG.enemyActChance.find(r => missed <= r.upTo)!.chance;
 
 export const pickPlace = (rng: Rng, last?: PlaceId): PlaceId => pickWeighted(rng, PLACES.filter(p => p !== last), () => 1);

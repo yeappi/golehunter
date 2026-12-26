@@ -1,6 +1,7 @@
 import { CONFIG, POKES, REACTIONS, type ItemKind } from '../config.js';
 import { addDays, dayKey, dayStart, diffDays } from '../domain/day.js';
-import { cardOf, missedShare, rollAp, type TaskId } from '../domain/cards.js';
+import { rollAp } from '../domain/cards.js';
+import { bodyProblem, payOf, riskOf, type Body } from '../domain/goal.js';
 import { grantKey, isAwake, type ApSource } from '../domain/points.js';
 import { itemDays, isGraded, lastDay, mergeable, rollPrize, succeeds, type Item, type Wallet } from '../domain/items.js';
 import { extraOf, handOf, isRare, nextBet, die, roll, throwDice, type Extra, type Throw } from '../domain/dice.js';
@@ -9,6 +10,7 @@ import { problemOf, type RecordInput } from '../domain/records.js';
 import { between, type Rng } from '../domain/rng.js';
 import { Rejected, type Command, type Result } from './commands.js';
 import { groupsOf, newId, questOf, reaches, walletOf } from './find.js';
+import { doneFrom, linesFor, offerOf, planOn, settled, workOf } from './offers.js';
 import { claimSubs, dealSubs, type SubState } from './subs.js';
 import type { PushState } from './push.js';
 
@@ -36,6 +38,8 @@ export interface Like { groupId: string; recordId: string; userId: string; day?:
 export interface Notice { id: string; to: string; from: string; at: number; groupId: string; about: { recordId: string } | { messageId: string; reaction: string } }
 /** 本人だけが見る目標。from は決めた時の体重 */
 export interface Goal { kg: number | null; text: string; from: number | null }
+/** 今日の食べる量。add は「できた」で足したAP */
+export interface Plan { day: string; kcal: number; done: boolean | null; add: number }
 /** 1人×1グループの通算成績。攻撃の明細は古いものから消すので、合計は別に持つ */
 export interface Tally { groupId: string; userId: string; damage: number; hits: number; best: number; mvp: number; lost: number; guilty: number; slept: number; kills: Record<string, number> }
 export interface Attack extends AttackResult { id: string; questId: string; groupId: string; userId: string; day: string; at: number }
@@ -66,7 +70,10 @@ export interface World {
   draws: Record<string, number>;  // 付与の鍵 → 抽選で出たAP（0は外れ）
   messages: Message[]; likes: Like[];
   quests: Quest[]; attacks: Attack[]; reports: Report[];
-  pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>; tallies: Tally[];
+  pokes: Poke[]; notices: Notice[]; goals: Record<string, Goal>;
+  bodies: Record<string, Body & { at: number }>; plans: Record<string, Plan[]>;   // どちらも本人だけ
+  highAt: Record<string, number>;   // `${userId}:${meal か exercise}` → 高い報酬を最後にもらった時刻
+  tallies: Tally[];
   reads: Record<string, number>;  // `${userId}:${groupId}:${tab}` → 最後に見た時刻
   wallets: Record<string, Wallet>; uses: Use[]; strongs: Strong[]; bets: Bet[];
   subs: Record<string, SubState>;     // `${userId}:${groupId}:${日}` → 今日のサブクエスト
@@ -80,7 +87,7 @@ export interface World {
 /** 最初に登録した人。動作確認の道具を使える */
 export const isOwner = (w: World, userId: string) => w.users[0]?.id === userId;
 export const emptyWorld = (at: number): World => ({ version: 2, nextId: 1, advancedAt: at, users: [], groups: [], members: [],
-  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, tallies: [], reads: {}, wallets: {}, uses: [], strongs: [], bets: [], subs: {}, teamDone: {}, done: [] });
+  records: [], grants: [], draws: {}, messages: [], likes: [], quests: [], attacks: [], reports: [], pokes: [], notices: [], goals: {}, bodies: {}, plans: {}, highAt: {}, tallies: [], reads: {}, wallets: {}, uses: [], strongs: [], bets: [], subs: {}, teamDone: {}, done: [] });
 
 const memberOf = (w: World, groupId: string, userId: string) => {
   const m = w.members.find(x => x.groupId === groupId && x.userId === userId);
@@ -99,10 +106,17 @@ function grant(w: World, userId: string, day: string, source: ApSource, roll: ()
   return ap;
 }
 
-/** そのグループで、その日にやらなかったカードの敵ptの割合 */
-export const missedOf = (w: World, groupId: string, day: string) => missedShare(
-  w.members.filter(m => m.groupId === groupId && m.joinedAt < dayStart(addDays(day, 1))).map(m => m.userId), day,
-  (u, task) => w.grants.includes(grantKey(u, day, task)));
+/** そのグループで、その日に足りなかった「敵を止める力」の割合。やりすぎた分で、休んだ人の穴は埋まらない */
+export function missedOf(w: World, groupId: string, day: string): number {
+  const users = w.members.filter(m => m.groupId === groupId && m.joinedAt < dayStart(addDays(day, 1))).map(m => m.userId);
+  return users.length ? 1 - users.reduce((s, u) => s + workOf(w, u, groupId, day), 0) / (users.length * CONFIG.work.need) : 0;
+}
+/** 起きたので、枕元の力を受け取る */
+function wakeUp(w: World, userId: string, day: string): number {
+  let n = 0;
+  for (const m of w.members) if (m.userId === userId && m.pillow) { if (m.pillow.day === day) { m.ap += m.pillow.n; n += m.pillow.n; } delete m.pillow; }
+  return n;
+}
 
 export function startQuest(w: World, groupId: string, day: string, rng: Rng) {
   const members = w.members.filter(m => m.groupId === groupId).length;
@@ -139,7 +153,7 @@ function countResult(w: World, r: Report) {
 }
 /** 前の版で保存したデータに、後から増えた項目を足す。通算は残っている明細から数える */
 export function upgrade(w: World): World {
-  w.notices ??= []; w.goals ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.strongs ??= []; w.bets ??= []; w.subs ??= {}; w.teamDone ??= {};
+  w.notices ??= []; w.goals ??= {}; w.bodies ??= {}; w.plans ??= {}; w.highAt ??= {}; w.pokes ??= []; w.draws ??= {}; w.wallets ??= {}; w.uses ??= []; w.strongs ??= []; w.bets ??= []; w.subs ??= {}; w.teamDone ??= {};
   for (const r of w.reports) { r.asleep ??= []; r.culprit ??= []; }
   if (!w.tallies) { w.tallies = []; w.attacks.forEach(a => countAttack(w, a)); w.reports.forEach(r => countResult(w, r)); }
   for (const t of w.tallies) { t.guilty ??= 0; t.slept ??= 0; }
@@ -295,6 +309,7 @@ export function advance(w: World, now: number, rng: Rng, between: (w: World, fro
 function trim(w: World, today: string) {
   w.grants = w.grants.filter(k => diffDays(k.split(':')[1]!, today) <= 2);
   for (const k of Object.keys(w.draws)) if (!w.grants.includes(k)) delete w.draws[k];
+  for (const u of Object.keys(w.plans)) w.plans[u] = w.plans[u]!.slice(-30);
   const keep = new Set(w.groups.flatMap(g => w.quests.filter(q => q.groupId === g.id).slice(-2).map(q => q.id)));
   w.attacks = w.attacks.filter(a => keep.has(a.questId));
   for (const m of w.members) if (m.pillow && m.pillow.day !== today) delete m.pillow;
@@ -398,6 +413,32 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
       w.goals[actor] = { kg: cmd.kg, text: goal, from: old && old.kg === cmd.kg ? old.from : last?.kind === 'weight' ? last.kg : null };
       return done;
     }
+    case 'body.set': {
+      const { sex, cm, age, kg } = cmd, problem = bodyProblem({ sex, cm, age, kg }); if (problem) throw new Rejected(problem);
+      w.bodies[actor] = { sex, cm, age, kg, at: now }; return done;
+    }
+    case 'plan.set': {
+      const l = linesFor(w, actor); if (!l) throw new Rejected('先に身長と体重を入れてね');
+      if (!Number.isInteger(cmd.kcal) || cmd.kcal < l.low || cmd.kcal > l.high) throw new Rejected('この量は選べません');
+      if (riskOf(cmd.kcal, l) >= 2 && !cmd.sure) throw new Rejected('チェックを入れると下げられます');
+      const old = planOn(w, actor, day); if (old && old.done !== null) throw new Rejected('今日の目標はもう終わっています');
+      if (old) old.kcal = cmd.kcal; else w.plans[actor] = [...(w.plans[actor] ?? []), { day, kcal: cmd.kcal, done: null, add: 0 }];
+      // 危ない量に決めても、ごほうびは出さない。あとで上げれば、その時にもらえる
+      const pay = payOf(cmd.kcal, l), offer = pay > 0 ? offerOf(w, actor, day, now, 'goal') : null;
+      if (!offer) return { type: 'ap', gained: 0, drawn: false };
+      const gained = grant(w, actor, day, 'goal', () => Math.floor(rollAp(offer.kind, rng) * pay)), pillow = wakeUp(w, actor, day);
+      return { type: 'ap', gained, drawn: true, expect: offer.kind.expect, ...(pillow ? { pillow } : {}) };
+    }
+    case 'plan.done': {                // 記録で稼いだ分が top に届いていなければ、届くまで足す。多い方だけなので、両取りはできない
+      const p = planOn(w, actor, day), l = linesFor(w, actor); if (!p || !l) throw new Rejected('先に今日の目標を決めてね');
+      if (p.done !== null) throw new Rejected('もう押しています');
+      if (now < doneFrom(day)) throw new Rejected(`${CONFIG.goal.doneHour}時から押せます`);
+      const pay = payOf(p.kcal, l); if (pay <= 0) throw new Rejected('この量の日は、達成にできません');
+      p.done = cmd.done; if (!cmd.done) return { type: 'ap', gained: 0, drawn: false };
+      const got = Object.entries(w.draws).reduce((s, [k, n]) => s + (k.startsWith(`${actor}:${day}:`) && !k.endsWith(':like') ? n : 0), 0);
+      p.add = grant(w, actor, day, 'done', () => Math.max(0, Math.round(CONFIG.goal.top * pay) - got));
+      return { type: 'ap', gained: p.add, drawn: false };
+    }
     case 'group.create': {
       const name = text(cmd.name, CONFIG.limits.groupName);
       if (groupsOf(w, actor).length >= CONFIG.groupSlots) throw new Rejected(`グループは${CONFIG.groupSlots}つまで`);
@@ -446,15 +487,13 @@ function run(w: World, actor: string, cmd: Command, now: number, rng: Rng): Resu
         if (last?.kind === 'weight') deltaKg = Math.round((cmd.input.kg - last.kg) * 10) / 10;
       }
       if (old) { old.input = cmd.input; old.deltaKg = deltaKg; return { type: 'ap', gained: 0, drawn: false }; }
-      // 食事は1日3枠。何回目かで付与の鍵を分けるので、消して書き直しても増えない
-      const eaten = cmd.input.kind === 'meal' ? w.records.filter(r => r.userId === actor && r.day === day && r.input.kind === 'meal').length : 0;
-      const task: TaskId = cmd.input.kind === 'meal' ? (['meal', 'meal2', 'meal3'] as const)[Math.min(eaten, 2)]! : cmd.input.kind;
-      const drawn = !w.grants.includes(grantKey(actor, day, task));
-      const gained = grant(w, actor, day, task, () => rollAp(cardOf(actor, day, task).kind, rng));
+      const slot = cmd.input.kind, offer = offerOf(w, actor, day, now, slot), paid = !!offer && !settled(w, actor, day);
+      if (offer && !paid) w.grants.push(grantKey(actor, day, offer.source));
+      const gained = offer && paid ? grant(w, actor, day, offer.source, () => rollAp(offer.kind, rng)) : 0;
+      if (offer?.high && (slot === 'meal' || slot === 'exercise')) w.highAt[`${actor}:${slot}`] = now;
       w.records.push({ id: newId(w, 'rec'), userId: actor, day, at: now, input: cmd.input, deltaKg, gained, shared: true });
-      let pillow = 0;                  // 起きたので、枕元の力を受け取る
-      for (const m of w.members) if (m.userId === actor && m.pillow) { if (m.pillow.day === day) { m.ap += m.pillow.n; pillow += m.pillow.n; } delete m.pillow; }
-      return { type: 'ap', gained, drawn, ...(pillow ? { pillow } : {}) };
+      const pillow = wakeUp(w, actor, day);
+      return { type: 'ap', gained, drawn: paid, ...(offer && paid ? { expect: offer.kind.expect } : {}), ...(pillow ? { pillow } : {}) };
     }
     case 'record.share': ownRecord(cmd.recordId).shared = cmd.shared; return done;
     case 'record.delete': {            // 付与済みのAPはそのまま。同じ日に書き直しても増えない

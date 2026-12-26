@@ -34,7 +34,7 @@ function kickHtml(v: AppView, g: GroupView, id: string): string {
     : `<p class="kick on">追放投票中　賛成 ${open.yes} / ${open.need}</p>`;
 }
 export const membersBody = (v: AppView, g: GroupView) => `<div class="people">${[...g.members].sort((a, b) => Number(a.active) - Number(b.active) || b.damageAll - a.damageAll).map(m => `<section>
-  <div class="top">${avatar(m, m.active ? '' : 'zzz')}<span><b>${esc(m.name)}</b><small class="${m.active ? 'up' : ''}">${m.active ? '今日は起きてる' : '今日はまだ寝てる'}</small></span>
+  <div class="top">${avatar(m, m.active ? '' : 'zzz')}<span><b>${esc(m.name)}</b><small class="${m.active ? 'up' : ''}">${m.active ? '今日は起きてる' : '今日はまだ寝てる'}${m.plan ? `・${m.plan.name}${m.plan.done ? '、できた！' : ''}` : ''}</small></span>
     ${m.active ? '' : m.id === v.me.id ? '<button class="hot" data-do="record">記録する</button>' : `<button class="hot" data-do="poke" data-id="${m.id}">煽る</button>`}</div>
   <div class="facts"><div><b>${m.damageQuest}</b><small>今回</small></div><div><b>${m.damageAll}</b><small>通算</small></div><div><b>${m.mvp}</b><small>MVP</small></div><div class="${m.guilty ? 'bad' : ''}"><b>${m.guilty}</b><small>戦犯</small></div></div>${kickHtml(v, g, m.id)}</section>`).join('')}</div>`;
 

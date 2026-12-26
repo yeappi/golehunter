@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { CONFIG, ENEMIES } from '../src/config';
 import { addDays, dayKey, dayStart } from '../src/domain/day';
-import { cardOf, gradeOf, missedShare, risesOf, rollAp } from '../src/domain/cards';
+import { cardOf, gradeOf, risesOf, rollAp } from '../src/domain/cards';
 import { actChance, approvalsFor, gaugeParts, newQuest, pickPlace, settle } from '../src/domain/quest';
+import { kcalAt, linesOf, payOf, posOf, restingOf, riskOf } from '../src/domain/goal';
 import { seeded } from '../src/domain/rng';
 import { SURE, extraOf, handOf, isRare, nextBet, reachOf, showOf, throwDice, type Extra } from '../src/domain/dice';
 import { rollPrize } from '../src/domain/items';
@@ -20,7 +21,7 @@ test('日付は日本時間の午前4時で切り替わる', () => {
 
 describe('敵の行動', () => {
   test('やらなかった分が多いほど確率が上がり、0%にも100%にもならない', () => {
-    expect([0, 0.3, 0.5, 0.8, 1].map(actChance)).toEqual([0.05, 0.15, 0.35, 0.55, 0.75]);
+    expect([0, 0.1, 0.3, 0.6, 1].map(actChance)).toEqual([0.05, 0.2, 0.4, 0.6, 0.8]);
   });
   test('何もしなくても動かない日がある／十分やっても動く日がある', () => {
     expect(settle(quest(), '2026-12-25', high, all).turns[0]!.action).toBeNull();
@@ -46,7 +47,7 @@ test('期限を過ぎると失敗し、終わった日が残る', () => {
 });
 describe('タスクカード', () => {
   test('同じ人・同じ日なら同じカード。ハズレは期待度が高いほど少なく、全体で約1割', () => {
-    expect(cardOf('a', '2026-12-24', 'meal')).toEqual(cardOf('a', '2026-12-24', 'meal'));
+    expect(cardOf('a', '2026-12-24', 'weight')).toEqual(cardOf('a', '2026-12-24', 'weight'));
     const miss = CONFIG.cards.map(c => c.odds[3]);
     expect(miss).toEqual([...miss].sort((a, b) => b - a));
     for (const c of CONFIG.cards) expect(c.odds.reduce((s, n) => s + n, 0)).toBe(100);
@@ -71,10 +72,6 @@ describe('タスクカード', () => {
     const mean = all.map((n, i) => ap[i]! / n);
     for (let i = 1; i < 4; i++) expect(mean[i]!).toBeGreaterThan(mean[i - 1]!);
     expect(under).toBeGreaterThan(0);
-  });
-  test('未達成の割合は0から1', () => {
-    expect(missedShare(['a', 'b'], '2026-12-24', () => true)).toBe(0);
-    expect(missedShare(['a', 'b'], '2026-12-24', () => false)).toBe(1);
   });
 });
 test('ガチャの割合は合計100で、設定どおりに出る', () => {
@@ -131,4 +128,25 @@ test('戦場は前と違う所になる。ゲージは敵の体力で2〜5本', 
   const rng = seeded('place'); let last = pickPlace(rng); for (let i = 0; i < 300; i++) { const next = pickPlace(rng, last); expect(next).not.toBe(last); last = next; }
   expect(Object.fromEntries(ENEMIES.map(e => [e.id, gaugeParts(e)]))).toEqual({ moth: 3, daruma: 5, ghost: 4, gold: 2 } as any);
   expect([2, 3, 4, 5].map(approvalsFor)).toEqual([1, 1, 2, 2]);
+});
+
+describe('今日の食べる量', () => {
+  const man = { sex: 'm', cm: 170, age: 30, kg: 70 } as const, woman = { sex: 'f', cm: 158, age: 30, kg: 55 } as const, l = linesOf(man);
+  test('標準は体から計算し、線は下から順に並ぶ', () => {
+    expect([Math.round(restingOf(man)), Math.round(restingOf(woman))]).toEqual([1555, 1184]);
+    expect([l.mid, linesOf(woman).mid]).toEqual([2700, 2050]);
+    for (const b of [man, woman, { sex: 'f', cm: 145, age: 85, kg: 40 } as const, { sex: 'm', cm: 190, age: 20, kg: 130 } as const]) { const x = linesOf(b); expect([x.none, x.stop, x.check, x.warn, x.mid, x.high]).toEqual([x.none, x.stop, x.check, x.warn, x.mid, x.high].sort((a, b) => a - b)); }
+  });
+  test('ごほうびは、危ない線までは同じ。そこから急に減って、800以下は0', () => {
+    expect([l.high, l.mid, l.check, l.stop].map(k => payOf(k, l))).toEqual([1, 1, 1, 1]);
+    const down = [1200, 1100, 1000, 900, 800, 700].map(k => payOf(k, l));
+    for (let i = 1; i < 5; i++) expect(down[i]!).toBeLessThan(down[i - 1]!);
+    expect(down[1]!).toBeLessThan(0.5); expect(down.slice(4)).toEqual([0, 0]);
+    expect([2700, 2000, 1500, 1100, 800].map(k => riskOf(k, l))).toEqual([0, 1, 2, 3, 4]);
+  });
+  test('18歳未満とやせている人は、標準より下へ動かせない', () => {
+    expect(linesOf({ ...man, age: 17 }).low).toBe(linesOf({ ...man, age: 17 }).mid); expect(linesOf({ ...woman, kg: 45 }).low).toBe(linesOf({ ...woman, kg: 45 }).mid);
+    expect(l.low).toBe(CONFIG.goal.low);
+  });
+  test('つまみの真ん中が標準で、行き来しても同じ量', () => { expect([kcalAt(0, l), kcalAt(50, l), kcalAt(100, l)]).toEqual([700, l.mid, l.high]); for (let k = l.low; k <= l.high; k += 50) expect(kcalAt(posOf(k, l), l)).toBe(k); });
 });

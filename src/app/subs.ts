@@ -1,10 +1,11 @@
 // サブクエスト: 今日どれが出るか、どこまで進んだか、達成した時の報酬
 import { CONFIG, SOLO_SUBS, TASKS, TEAM_SUBS, type SubId } from '../config.js';
 import { addDays, dayStart } from '../domain/day.js';
-import { grantKey, isAwake } from '../domain/points.js';
+import { isAwake } from '../domain/points.js';
 import { hasMemo } from '../domain/records.js';
 import { between, seeded, type Rng } from '../domain/rng.js';
 import { groupsOf, questOf, reaches, walletOf } from './find.js';
+import { offerOf } from './offers.js';
 import type { World } from './world.js';
 
 export interface SubState { ids: SubId[]; got: Partial<Record<SubId, number>> }   // got: もらったコイン
@@ -24,7 +25,7 @@ export function progress(w: World, id: SubId, userId: string, groupId: string, d
   const said = () => w.messages.filter(m => m.groupId === groupId && m.userId === userId && m.at >= dayStart(day) && m.at < dayStart(addDays(day, 1)));
   const hits = (who?: string) => w.attacks.filter(a => a.groupId === groupId && a.day === day && !a.auto && !a.from && !a.strong && (!who || a.userId === who)).length;
   const fighting = questOf(w, groupId)?.status === 'active', ap = () => w.members.find(m => m.groupId === groupId && m.userId === userId)?.ap ?? 0;
-  const cardsLeft = () => TASKS.some(t => !w.grants.includes(grantKey(userId, day, t.id)));
+  const cardsLeft = () => TASKS.some(t => offerOf(w, userId, day, Math.max(w.advancedAt, dayStart(day)), t.id));
   const idled = () => w.attacks.some(a => a.groupId === groupId && a.day === day && a.auto && a.userId === userId);   // 自動で使われた分は「使い切った」に数えない
   const users = () => matesOf(w, groupId, day);
   switch (id) {

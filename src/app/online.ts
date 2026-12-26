@@ -12,7 +12,7 @@ export type Request = { type: 'view' } | { type: 'command'; cmd: Command } | { t
   | { type: 'push.on'; sub: PushSub } | { type: 'push.off'; endpoint: string } | { type: 'push.kind'; kind: PushKind; on: boolean };
 export type Answer = { needSignup: true } | { code: string } | { ok: true; result: Result; view: AppView } | { ok: false; reason: string; view?: AppView };
 /** 画面から送ってよい操作。これ以外は受け付けない */
-const KNOWN: Record<Command['type'], true> = { 'profile.rename': true, 'goal.set': true, 'group.create': true, 'group.invite': true, 'group.join': true, 'group.leave': true, 'vote.start': true, 'vote.agree': true,
+const KNOWN: Record<Command['type'], true> = { 'profile.rename': true, 'goal.set': true, 'body.set': true, 'plan.set': true, 'plan.done': true, 'group.create': true, 'group.invite': true, 'group.join': true, 'group.leave': true, 'vote.start': true, 'vote.agree': true,
   'record.add': true, 'record.share': true, 'record.delete': true, 'message.send': true, 'message.react': true, 'like.toggle': true, 'member.poke': true,
   'quest.attack': true, 'quest.bet': true, 'strong.approve': true, 'quest.next': true, 'gacha.draw': true, 'item.merge': true, 'item.use': true, 'tab.read': true, 'notice.read': true, 'test.ap': true };
 const BROKEN = 'うまく送れませんでした';
@@ -21,6 +21,9 @@ function wellFormed(c: Record<string, unknown>): boolean {
   const num = (v: unknown) => v === undefined || v === null || Number.isFinite(v);
   const texts = ['name', 'text', 'groupId', 'recordId', 'messageId', 'reaction', 'to', 're', 'code', 'itemId', 'strongId', 'voteId', 'kind', 'tab'];
   if (!num(c['by']) || !num(c['line']) || !num(c['grade']) || !num(c['kg']) || texts.some(k => c[k] !== undefined && typeof c[k] !== 'string')) return false;
+  if (c['type'] === 'body.set') return ['cm', 'age', 'kg'].every(k => Number.isFinite(c[k])) && typeof c['sex'] === 'string';
+  if (c['type'] === 'plan.set') return Number.isInteger(c['kcal']) && typeof c['sure'] === 'boolean';
+  if (c['type'] === 'plan.done') return typeof c['done'] === 'boolean';
   if (c['type'] === 'member.poke' && !Number.isInteger(c['line'])) return false;
   if (c['type'] !== 'record.add') return true;
   const i = c['input'] as Record<string, unknown> | null;
@@ -42,7 +45,7 @@ export function same(a: unknown, b: unknown): boolean {
 /** 日時だけが進んだのなら、保存し直さない */
 const sameBut = (a: World, b: World) => same({ ...a, advancedAt: 0 }, { ...b, advancedAt: 0 });
 /** 自分にしか関係しない操作。仲間の画面には知らせない */
-const QUIET = new Set<string>(['tab.read', 'notice.read', 'goal.set', 'gacha.draw', 'item.merge']);
+const QUIET = new Set<string>(['tab.read', 'notice.read', 'goal.set', 'body.set', 'gacha.draw', 'item.merge']);
 
 /** tell は、変わったことを知らせるチームの合言葉。loginId はログインの番号。引き継いだ端末では、利用者の番号と違う */
 export function serve(saved: World | null, loginId: string, req: Request, now: number, rng: Rng): { world: World; changed: boolean; answer: Answer; tell: string[] } {

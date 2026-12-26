@@ -63,6 +63,10 @@ function planOf(m: Mate, day: string): Plan[] {
   const line = pick(m.lines), meal = pick(m.meals), dinner = pick(m.meals), level = Math.floor(r() * 4), lunch = at(11.5, 2), night = at(19, 4);
   add(at(12, 9), w => groupsOf(w, m.id).slice(0, 1).map(groupId => ({ type: 'message.send', groupId, text: line })));
   if (r() > m.effort) return plans;     // 休む日もある
+  // 目標は朝に決めて、夜に「できた」を押す
+  const kg = 58 + m.id.length * 3, kcal = day.charCodeAt(9) % 3 ? 2200 : 2800;
+  add(start + 4 * 3600_000, () => [{ type: 'body.set', sex: 'm', cm: 170, age: 30, kg }, { type: 'plan.set', kcal, sure: false }]);
+  add(start + 19.5 * 3600_000, () => [{ type: 'plan.done', done: day.charCodeAt(9) % 4 !== 1 }]);
   add(lunch, () => [{ type: 'record.add', input: { kind: 'meal', text: meal } }]);
   add(night, () => [{ type: 'record.add', input: { kind: 'activity', level } }]);
   add(night + 30_000, () => [{ type: 'record.add', input: { kind: 'meal', text: dinner } }]);

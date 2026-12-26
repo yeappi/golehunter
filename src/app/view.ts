@@ -1,12 +1,13 @@
-import { TASKS, PLACES, POKES, SOLO_SUBS, type PlaceId, type ReadId, type SubId } from '../config.js';
-import { dayKey, dayStart } from '../domain/day.js';
+import { CONFIG, MEAL_SIZES, TASKS, PLACES, POKES, SOLO_SUBS, type PlaceId, type ReadId, type SlotId, type SubId } from '../config.js';
+import { addDays, dayKey, dayStart } from '../domain/day.js';
 import { handOf } from '../domain/dice.js';
-import { cardOf, type TaskId } from '../domain/cards.js';
+import { planName, riskOf, type Body, type Lines } from '../domain/goal.js';
 import { grantKey, isAwake } from '../domain/points.js';
 import { actChance, daysLeft, enemyOf, gaugeParts, isGuarded } from '../domain/quest.js';
 import { KIND_LABEL, publicText, type RecordKind } from '../domain/records.js';
 import { itemDays, itemName, type Item } from '../domain/items.js';
 import { walletOf } from './find.js';
+import { bodyOf, doneFrom, linesFor, nextHigh, offerOf, planOn, settled } from './offers.js';
 import { progress, replyTo, sleeperOf, soloSubs, teamKey, teamSub } from './subs.js';
 import { groupsOf, missedOf, questOf, reaches, type Attack, type Goal, type Message, type Report, type StoredRecord, type Strong, type Use, type Exit, type User, type Vote, type World, isOwner, votesFor } from './world.js';
 import type { PushKind } from './push.js';
@@ -25,7 +26,8 @@ export interface MessageView extends Message { about: string | null }
 /** 続けて行った攻撃をまとめたもの */
 export interface Raid { questId: string; enemyName: string; userId: string; at: number; day: string; count: number; total: number; auto: boolean; feats: string[] }   // feats: 自慢できる出来事
 export interface MemberView extends User { ap: number; active: boolean; damageToday: number; damageQuest: number;
-  damageAll: number; mvp: number; guilty: number; pillow: number; gifted: boolean }   // このグループでの通算
+  damageAll: number; mvp: number; guilty: number; pillow: number; gifted: boolean;
+  plan: { name: string; done: boolean | null } | null }   // このグループでの通算。plan は今日の食べる量。数字は渡さず、危ない量の日は出さない
 /** 倍プッシュの途中。hint は次の出目の信頼度（0なし 1緑 2赤）。目そのものは渡さない */
 export interface BetView { now: number; won: number; hint: number }
 export interface QuestView {
@@ -56,14 +58,16 @@ export interface CareerView {
   groups: { id: string; name: string; won: number; lost: number; mine: number; total: number; worst: string }[];   // worst: 戦犯が最多の人
   killsBy: Record<string, number>; met: string[]; results: (ReportView & { groupName: string })[];
 }
-/** 自分の今日のカード。got は引いた結果で、まだなら null。敵ptの数字は渡さない */
-export interface CardView { id: TaskId; expect: number; mark: string; got: number | null }
+/** 自分の今日のカード。expect は今記録した時の期待度で、報酬がもうなければ null。nextAt は高い報酬に戻る時刻。got は1日1回の物の結果 */
+export interface CardView { id: SlotId; expect: number | null; high: boolean; mark: string; nextAt: number | null; got: number | null }
+/** 今日の目標。eaten は量を選んで記録した食事の合計、streak は昨日までに危ない量が続いた日数 */
+export interface GoalCardView { lines: Lines; kcal: number | null; done: boolean | null; add: number; last: number | null; eaten: number; meals: number; streak: number; doneFrom: number }
 export interface AppView {
   live: string[];                    // 自分のチームの知らせを受け取る合言葉。仮サーバーでは空
   push: { key: string | null; off: PushKind[] };   // key は、送る側（LIFEBOOK）がつながるまで null
   owner: boolean;                    // 動作確認の道具を出すか
   me: User; now: number; today: string; groups: GroupView[]; records: (StoredRecord & { reach: number })[]; cards: CardView[];
-  notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; career: CareerView;
+  notices: NoticeView[]; noticeUnread: number; noticeReadAt: number; goal: Goal | null; body: Body | null; plan: GoalCardView | null; career: CareerView;
   wallet: { coins: number; tickets: number; items: (Item & { left: number })[]; seals: Record<string, number> };   // 期限が近い順。じぶんの分だけ
 }
 
@@ -87,6 +91,16 @@ function raidsOf(attacks: Attack[], nameOf: (questId: string) => string, userNam
   return raids;
 }
 
+function sharedPlan(w: World, userId: string, today: string): MemberView['plan'] {
+  const p = planOn(w, userId, today), l = linesFor(w, userId);
+  return p && l && riskOf(p.kcal, l) < 3 ? { name: planName(p.kcal, l), done: p.done } : null;
+}
+function goalCard(w: World, userId: string, today: string): GoalCardView | null {
+  const lines = linesFor(w, userId); if (!lines) return null;
+  const p = planOn(w, userId, today), sizes = w.records.flatMap(r => r.userId === userId && r.day === today && r.input.kind === 'meal' && r.input.size != null ? [MEAL_SIZES[r.input.size]![2]] : []);
+  let streak = 0; for (let d = addDays(today, -1); ; d = addDays(d, -1)) { const x = planOn(w, userId, d); if (!x || riskOf(x.kcal, lines) < 3) break; streak++; }
+  return { lines, kcal: p?.kcal ?? null, done: p?.done ?? null, add: p?.add ?? 0, last: w.plans[userId]?.filter(x => x.day < today).at(-1)?.kcal ?? null, eaten: sizes.reduce<number>((a, b) => a + b, 0), meals: sizes.length, streak, doneFrom: doneFrom(today) };
+}
 /** 画面に渡してよい情報だけを取り出す。他人の実体重・目標・お知らせ・非共有の記録・参加していないグループはここで落とす */
 export function viewFor(w: World, userId: string, now: number): AppView {
   const today = dayKey(now);
@@ -127,7 +141,7 @@ export function viewFor(w: World, userId: string, now: number): AppView {
       subs, sleeper: asleep ? userOf(asleep) : null, reply: said && { recordId: said.id, from: userOf(said.userId), text: publicText(said.input, said.deltaKg) },
       pokes: w.pokes.filter(p => p.groupId === g.id).map(p => ({ id: p.id, from: p.from, to: p.to, at: p.at, line: p.line, text: POKES[p.line]!, today: p.day === today })), attacks, reports, battleReadAt: readAt('battle'),
       members: ids.map(m => { const t = w.tallies.find(x => x.groupId === g.id && x.userId === m.userId);
-        return { ...userOf(m.userId), ap: m.ap, damageAll: t?.damage ?? 0, mvp: t?.mvp ?? 0, guilty: t?.guilty ?? 0, pillow: m.pillow?.day === today ? m.pillow.n : 0, gifted: !!q?.gifts?.some(x => x.to === m.userId),
+        return { ...userOf(m.userId), ap: m.ap, damageAll: t?.damage ?? 0, mvp: t?.mvp ?? 0, guilty: t?.guilty ?? 0, pillow: m.pillow?.day === today ? m.pillow.n : 0, gifted: !!q?.gifts?.some(x => x.to === m.userId), plan: sharedPlan(w, m.userId, today),
         active: isAwake(w.grants, m.userId, today), damageToday: sum(m.userId, today), damageQuest: sum(m.userId) }; }),
       quest: q && { id: q.id, enemyId: q.enemyId, enemyName: enemyOf(q).name, hp: q.hp, maxHp: q.maxHp, status: q.status, stars: enemyOf(q).stars,
         daysLeft: daysLeft(q, today), guarded: q.status === 'active' && isGuarded(q, today),
@@ -182,9 +196,10 @@ export function viewFor(w: World, userId: string, now: number): AppView {
     live: w.groups.filter(g => mine.includes(g.id)).flatMap(g => g.live ?? []),
     push: { key: w.push?.key ?? null, off: w.push?.off[userId] ?? [] },
     owner: isOwner(w, userId), me: userOf(userId), now, today, groups, notices, noticeReadAt, noticeUnread: notices.filter(n => n.at > noticeReadAt).length,
-    goal: w.goals[userId] ?? null, career, wallet: { coins: bag.coins, tickets: bag.tickets, items, seals: bag.seals },
+    goal: w.goals[userId] ?? null, body: bodyOf(w, userId), plan: goalCard(w, userId, today), career, wallet: { coins: bag.coins, tickets: bag.tickets, items, seals: bag.seals },
     records: w.records.filter(r => r.userId === userId).map(r => ({ ...r, reach: mine.filter(g => reaches(w, r, g)).length })),
-    cards: TASKS.map(t => { const { kind } = cardOf(userId, today, t.id);
-      return { id: t.id, expect: kind.expect, mark: kind.mark, got: w.draws[grantKey(userId, today, t.id)] ?? null }; }),
+    cards: TASKS.map((t): CardView => {
+      const o = settled(w, userId, today) ? null : offerOf(w, userId, today, now, t.id), spaced = t.id === 'meal' || t.id === 'exercise';
+      return { id: t.id, expect: o?.kind.expect ?? null, high: !!o?.high, mark: (spaced ? CONFIG.work.spaced : CONFIG.work.once) > 2 ? '？？' : '？', nextAt: !o && settled(w, userId, today) || o?.high ? null : spaced ? nextHigh(w, userId, today, t.id as 'meal' | 'exercise') : null, got: spaced ? null : w.draws[grantKey(userId, today, t.id)] ?? null }; }),
   };
 }

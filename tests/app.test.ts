@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Command, Result } from '../src/app/commands';
 import { viewFor } from '../src/app/view';
-import { advance, apply, emptyWorld, questOf, startQuest, upgrade, type World } from '../src/app/world';
+import { advance, apply, emptyWorld, missedOf, questOf, startQuest, upgrade, type World } from '../src/app/world';
 import { CONFIG } from '../src/config';
 import { LocalBackend } from '../src/data/local/backend';
 import { soloSubs, teamSub } from '../src/app/subs';
@@ -35,19 +35,27 @@ describe('記録とAP', () => {
     expect(viewFor(w, 'b', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
     expect(viewFor(w, 'c', NOW).groups[0]!.feed[0]!.text).toBe('牛丼');
   });
-  test('食事は1日3枠。4回目や、消して書き直した分は増えない', () => {
-    run('a', meal('朝')); run('a', meal('昼')); expect(ap('g1', 'a')).toBe(20);
-    run('a', { type: 'record.delete', recordId: w.records[0]!.id }); run('a', meal('朝'));
-    expect(ap('g1', 'a')).toBe(20);
-    run('a', meal('夜')); run('a', meal('夜食')); expect(ap('g1', 'a')).toBe(30);
-    run('a', meal(), NOW + DAY_MS); expect(ap('g1', 'a')).toBe(40);
-    expect(viewFor(w, 'a', NOW + DAY_MS).cards.filter(c => c.got !== null).map(c => c.id)).toEqual(['meal']);
+  const H = 3600_000, EARLY = Date.parse('2026-12-24T05:00:00+09:00'), offer = (at: number, id = 'meal') => viewFor(w, 'a', at).cards.find(c => c.id === id)!;
+  test('食事は4時間空けば50%、空かなければ5%。戻る時刻が出る', () => {
+    expect(offer(EARLY)).toMatchObject({ expect: 50, high: true, nextAt: null });
+    expect(run('a', meal('朝'), EARLY)).toMatchObject({ drawn: true, expect: 50 });
+    expect(offer(EARLY + H)).toMatchObject({ expect: 5, high: false, nextAt: EARLY + 4 * H });
+    expect(run('a', meal('おやつ'), EARLY + H)).toMatchObject({ expect: 5 });
+    expect(offer(EARLY + 4 * H)).toMatchObject({ expect: 50, nextAt: null });          // 間の記録で、待ち時間は延びない
+    expect(offer(EARLY + H, 'exercise')).toMatchObject({ expect: 50 });                // 運動は別に数える
+    const late = EARLY + 21 * H; run('a', meal('夜食'), late); expect(offer(late + H)).toMatchObject({ expect: 5, nextAt: null }); expect(offer(late + 2.5 * H)).toMatchObject({ expect: 50 });   // 深夜でも待つ。4時で日付が変われば戻る
+  });
+  test('50%はそれぞれ1日3回、5%は食事と運動を合わせて3回まで。消して書き直しても増えない', () => {
+    const got = [0, 4, 8, 12].map(h => (run('a', meal(), EARLY + h * H) as any).expect); expect(got).toEqual([50, 50, 50, 5]);
+    for (const r of [...w.records]) run('a', { type: 'record.delete', recordId: r.id });
+    expect((run('a', { type: 'record.add', input: { kind: 'exercise', level: 0, minutes: null } }, EARLY + 12 * H) as any).expect).toBe(50);
+    expect([meal(), meal(), meal()].map(m => (run('a', m, EARLY + 13 * H) as any).expect)).toEqual([5, 5, undefined]);
+    expect(offer(EARLY + 13 * H)).toMatchObject({ expect: null, nextAt: null });
+    expect(run('a', meal(), NOW + DAY_MS)).toMatchObject({ expect: 50 });
   });
   test('外れたカードは引き直せない。起きてる扱いにはなる', () => {
-    expect(apply(w, 'a', { ...meal(), id: 'm1' } as Command, NOW, high)).toMatchObject({ gained: 0, drawn: true });
-    expect(run('a', meal())).toMatchObject({ drawn: true });
-    w.records = [];
-    expect(run('a', meal())).toMatchObject({ gained: 0, drawn: false });
+    expect(apply(w, 'a', { ...meal(), id: 'm1' } as Command, NOW, high)).toMatchObject({ gained: 0, drawn: true, expect: 50 });
+    expect(offer(NOW).high).toBe(false);
     expect(viewFor(w, 'a', NOW).groups[0]!.members.find(m => m.id === 'a')!.active).toBe(true);
   });
   test('会話ではAPは増えない。いいねは1日1回、付け外ししても増えない', () => {
@@ -289,7 +297,7 @@ describe('直す・余ったAP', () => {
       expect(run('b', meal())).toMatchObject({ gained: 10, pillow: 2 }); expect(ap('g1', 'b')).toBe(12);
       const a = ap('g1', 'a'); hit(0.5, [0.9]); expect([ap('g1', 'a'), ap('g1', 'b')]).toEqual([a, 13]);
     });
-    test('枕元の力は、日付が変わると消える', () => { hit(0.6, [0.5, 0, 0.5]); advance(w, NOW + DAY_MS, high); expect(run('b', meal(), NOW + DAY_MS)).toEqual({ type: 'ap', gained: 10, drawn: true }); });
+    test('枕元の力は、日付が変わると消える', () => { hit(0.6, [0.5, 0, 0.5]); advance(w, NOW + DAY_MS, high); expect(run('b', meal(), NOW + DAY_MS)).toEqual({ type: 'ap', gained: 10, drawn: true, expect: 50 }); });
     test('1人のチームでは、仲間が要る物は出ない', () => { w.members = w.members.filter(m => m.userId !== 'b'); const r = hit(0.97, [0]); expect(r.attack.extra).toBe('heal'); expect(r.attack.heal!.to).toBe('me'); });
     test('ヒフミは大ダメージか、敵の回復', () => {
       const q = () => questOf(w, 'g1')!, go = (list: number[]) => { run('a', { type: 'quest.attack', groupId: 'g1' }, NOW, `h${n++}`, script(list)); return w.attacks.at(-1)!; };
@@ -461,5 +469,53 @@ describe('人数と攻撃力、追放投票', () => {
     run('b', { type: 'group.leave', groupId: 'g1' }); expect(questOf(w, 'g1')).toMatchObject({ members: 1, maxHp: 500, hp: 250 });
     run('a', { type: 'group.leave', groupId: 'g1' }); expect([w.groups.map(g => g.id), questOf(w, 'g1')]).toEqual([['g2'], null]);
     expect(viewFor(w, 'a', NOW).groups.length).toBe(1); advance(w, NOW + 3 * DAY_MS, low);
+  });
+});
+
+describe('今日の目標', () => {
+  const NIGHT = Date.parse('2026-12-24T21:00:00+09:00'), body = { type: 'body.set', sex: 'm', cm: 170, age: 30, kg: 70 };
+  const plan = (kcal: number, sure = false, at = NOW, id?: string) => run('a', { type: 'plan.set', kcal, sure }, at, id) as any;
+  const done = (d = true, at = NIGHT, id?: string) => run('a', { type: 'plan.done', done: d }, at, id) as any;
+  test('体の情報がないと決められない。おかしな値は断る', () => {
+    expect(() => plan(2700)).toThrow(); expect(() => run('a', { ...body, cm: 17 })).toThrow(); expect(() => run('a', { ...body, sex: 'x' })).toThrow();
+    run('a', body); for (const k of [650, 99999, 2700.5]) expect(() => plan(k, true)).toThrow();
+  });
+  test('決めると50%を1回引く。選び直しても増えず、二重に届いても1回分', () => {
+    run('a', body); expect(plan(2700, false, NOW, 'p')).toMatchObject({ gained: 10, drawn: true, expect: 50 }); plan(2700, false, NOW, 'p');
+    expect(plan(3500)).toMatchObject({ gained: 0, drawn: false }); expect([ap('g1', 'a'), ap('g2', 'a'), w.plans['a']!.length]).toEqual([10, 10, 1]);
+  });
+  test('「できた」は20時から1回だけ。記録と合わせて30APに届くまで足し、超えていれば足さない', () => {
+    run('a', body); expect(() => done()).toThrow(); plan(2700); expect(() => done(true, NOW)).toThrow();
+    expect(done(true, NIGHT, 'd').gained).toBe(20); done(true, NIGHT, 'd'); expect(ap('g1', 'a')).toBe(30); expect(() => done()).toThrow(); expect(() => plan(2000, false, NIGHT)).toThrow();
+    const D = DAY_MS; plan(2700, false, NOW + D); for (const h of [-6, 0, 4]) run('a', meal(), NOW + D + h * 3600_000 + 1);
+    expect(done(true, NIGHT + D).gained).toBe(0);
+  });
+  test('「できた」で受け取った後の記録は、APは増えず、敵を止める力には入る', () => {
+    run('a', body); plan(2700); done(); const before = missedOf(w, 'g1', '2026-12-24');
+    expect(run('a', meal(), NIGHT)).toMatchObject({ gained: 0, drawn: false }); expect(run('a', { type: 'record.add', input: { kind: 'activity', level: 1 } }, NIGHT)).toMatchObject({ gained: 0 });
+    expect(ap('g1', 'a')).toBe(30); expect(missedOf(w, 'g1', '2026-12-24')).toBeLessThan(before); expect(viewFor(w, 'a', NIGHT).cards.every(c => c.expect === null && c.nextAt === null)).toBe(true);
+  });
+  test('できなかった時は足さない。記録の分は残る', () => { run('a', body); plan(2700); expect(done(false).gained).toBe(0); expect(ap('g1', 'a')).toBe(10); });
+  test('少なすぎる量はチェックが要る。800以下は、決めても達成してもごほうびなし。上げればもらえる', () => {
+    run('a', body); expect(() => plan(1500)).toThrow(); expect(plan(700, true)).toMatchObject({ gained: 0, drawn: false });
+    expect(viewFor(w, 'a', NOW).groups[0]!.members.find(m => m.id === 'a')!.active).toBe(false);
+    expect(plan(2700).gained).toBe(10); plan(700, true); expect(() => done()).toThrow(); expect(ap('g1', 'a')).toBe(10);
+  });
+  test('危ない線より下は、ごほうびが減る', () => { run('a', body); const low = plan(1000, true).gained; expect(low).toBeLessThan(5); const add = done().gained; expect(low + add).toBeLessThan(15); });
+  test('体の数字、食べる量の数字、危ない量に決めたことは仲間に渡らない', () => {
+    run('a', { ...body, cm: 171.5, kg: 68.4 }); plan(2650); let seen = viewFor(w, 'b', NOW); const text = JSON.stringify(seen);
+    for (const x of ['171.5', '68.4', '2650']) expect(text).not.toContain(x);
+    const a = () => viewFor(w, 'b', NOW).groups[0]!.members.find(m => m.id === 'a')!.plan; expect(a()).toEqual({ name: 'ふつう', done: null });
+    plan(900, true); expect(a()).toBeNull(); expect([seen.body, seen.plan]).toEqual([null, null]);
+  });
+  test('危ない量が続いた日数が出る。前の版の保存データも開ける', () => {
+    run('a', body); for (let d = 0; d < 3; d++) plan(900, true, NOW + d * DAY_MS); expect(viewFor(w, 'a', NOW + 3 * DAY_MS).plan!.streak).toBe(3);
+    const old = structuredClone(w) as any; delete old.bodies; delete old.plans; delete old.highAt; expect(viewFor(upgrade(old), 'a', NOW).plan).toBeNull();
+  });
+  test('敵を止める力は、記録・目標・会話で溜まる。やりすぎても、休んだ人の分は埋まらない', () => {
+    expect(missedOf(w, 'g1', '2026-12-24')).toBe(1); run('a', body); plan(2700); expect(missedOf(w, 'g1', '2026-12-24')).toBeCloseTo(1 - 2 / 32);
+    for (let i = 0; i < 5; i++) run('a', { type: 'message.send', groupId: 'g1', text: 'x' }); expect(missedOf(w, 'g1', '2026-12-24')).toBeCloseTo(1 - 4 / 32);
+    for (const h of [-6, -2, 2, 6]) { run('a', meal(), NOW + h * 3600_000); run('a', { type: 'record.add', input: { kind: 'exercise', level: 0, minutes: null } }, NOW + h * 3600_000); }
+    expect(missedOf(w, 'g1', '2026-12-24')).toBe(0.5);
   });
 });

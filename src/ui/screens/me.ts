@@ -56,6 +56,7 @@ export function meBody(v: AppView, openId: string | null, note: string | null, a
 export const settingsHtml = (remote: boolean, saved: boolean, push: PushMode | null) => `<h2>設定</h2><div class="settings">
   <button class="ask" data-do="sound" aria-pressed="${soundOn()}"><b>効果音</b><span class="now">${soundOn() ? 'オン' : 'オフ'}${soundOn() ? icon.sound : icon.mute}</span></button>
   ${push ? `<button class="ask" data-do="push"><b>通知</b><span class="now">${push === 'on' ? 'オン' : 'オフ'}${icon.next}</span></button>` : ''}
+  <button class="ask" data-do="body"><b>からだの情報</b>${icon.next}</button>
   <button class="ask install" data-do="install"><b>ホーム画面に追加</b>${icon.next}</button>
   ${remote ? `<button class="ask" data-do="code"><span><b>引き継ぎコード</b>${saved ? '' : '<small>まだ控えていない。データが消えると戻れない</small>'}</span>${icon.next}</button><button class="ask" data-do="logout"><b>ログアウト</b>${icon.next}</button>` : ''}</div><button data-do="close">閉じる</button>`;
 

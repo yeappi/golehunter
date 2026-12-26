@@ -7,7 +7,7 @@ import { pushKeep, pushMode, pushStart, pushStop, type PushMode } from '../data/
 import type { PushKind, PushSub } from '../app/push.js';
 import type { PushRequest } from '../data/backend.js';
 import { start, versionNow } from './start.js';
-import { gradeOf, risesOf } from '../domain/cards.js';
+import { gradeOf, kindOf, risesOf } from '../domain/cards.js';
 import { DAY_MS, addDays, dayStart } from '../domain/day.js';
 import { itemName } from '../domain/items.js';
 import { Fight } from './fight.js';
@@ -19,7 +19,9 @@ import { coin, esc, icon, sword } from './html.js';
 import { battleFrame, reportHtml } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
 import { apNow, meBody, pushHtml, settingsHtml } from './screens/me.js';
-import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, slotOf, SLOTS, subHtml, tasksFrame, UNSET, type SlideKind, type SlotId } from './screens/tasks.js';
+import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, SLOTS, subHtml, tasksFrame, UNSET, type SlideKind, type SlotId } from './screens/tasks.js';
+import { amountHtml, bodyHtml, dangerHtml, firstKcal, goalHtml, warnHtml } from './screens/goal.js';
+import { kcalAt, payOf, posOf, riskOf } from '../domain/goal.js';
 import { bagHtml, gachaHtml, type PrizeView } from './screens/items.js';
 import { coinRange, subName, subsHtml } from './screens/subs.js';
 import { questList } from './screens/lists.js';
@@ -54,6 +56,8 @@ const settings = () => settingsHtml(remote, codeSaved(), view.push.key ? pushNow
 let sub: 'quest' | 'monster' = 'quest';           // 討伐の中の切り替え
 let memoOpen: SlideKind | null = null;           // 一言の欄を開いているカード
 let redo: SlotId | null = null;                  // 記録ずみの物を直しているカード
+let planKcal: number | null = null, planSure = false, planEdit = false;   // 今日の目標の、決める前のつまみとチェック
+let viewAt = Date.now();                         // 画面データを受け取った時刻。待ち時間の表示を進めるのに使う
 const picked = new Map<SlideKind, number>();     // 動かしたけれど、まだ記録していないつまみの位置
 let noticeSince = view.noticeReadAt;             // 通知を開いた時点の既読。これより新しいものを光らせる
 const drafts = new Map<string, string>();
@@ -73,7 +77,8 @@ function take(next: AppView) {
   if (room && !next.groups.some(g => g.id === room)) { location.reload(); return; }
   if (next.today === view.today) for (const g of next.groups) for (const sub of g.subs)
     if (sub.got !== null && view.groups.find(x => x.id === g.id)?.subs.find(x => x.id === sub.id)?.got == null) gains.push({ groupId: g.id, sub });
-  view = next;
+  if (next.today !== view.today) { planKcal = null; planSure = planEdit = false; }
+  view = next; viewAt = Date.now();
 }
 function tellGains() {
   const own = gains.findIndex(x => mission && x.groupId === mission.groupId && x.sub.id === mission.id);
@@ -136,12 +141,26 @@ function renderBoard(body: HTMLElement) {
   if (!board.querySelector('.tasks')) { painted.delete(board); board.innerHTML = tasksFrame; }
   put($('q-head'), questHeadHtml(view));
   board.querySelector<HTMLElement>('.tasks')!.style.setProperty('--left', `${Math.max(0, 100 * (dayStart(addDays(view.today, 1)) - view.now) / DAY_MS)}%`);
+  put($('task-goal'), goalHtml(view, planEdit)); if (document.getElementById('plan-slide')) syncPlan();
   for (const id of SLOTS) {
+    if (id === 'goal') continue;
     put($(`task-${id}`), slotHtml(view, id, memoOpen === id, redo === id));
     if (id !== 'weight' && document.getElementById(`slide-${id}`)) syncSlide(id);
   }
   put($('subs'), subsHtml(view));
   board.querySelectorAll<HTMLInputElement>('[data-draft]').forEach(el => { const v = draft(el.dataset.draft!); if (el.value !== v) el.value = v; });
+}
+/** 目標のつまみ。チェックを入れるまでは、チェックの線で止まる */
+function syncPlan() {
+  const l = view.plan!.lines, input = $<HTMLInputElement>('plan-slide'), floor = planSure ? l.low : Math.max(l.low, l.check), kcal = Math.max(floor, planKcal ?? firstKcal(view)), risk = riskOf(kcal, l);
+  const stuck = planKcal !== null && planKcal < floor || kcal <= l.check && l.low < l.check;
+  if (planKcal !== null) planKcal = kcal;
+  const pos = posOf(kcal, l); if (Math.abs(Number(input.value) - pos) > 0.6) input.value = String(pos);
+  input.setAttribute('aria-valuetext', `${kcal}キロカロリー`);
+  put($('plan-amount'), amountHtml(kcal, l)); put($('plan-warn'), l.low === l.mid && kcal === l.mid ? '<p class="w0">これより減らさなくていい。</p>' : warnHtml(kcal, l));
+  const hope = document.querySelector<HTMLElement>('#task-goal .yes em'); if (hope) hope.textContent = `${Math.floor(CONFIG.goal.expect * payOf(kcal, l))}%`;
+  $('plan-sure-row').hidden = !stuck && !planSure; $<HTMLInputElement>('plan-sure').checked = planSure;
+  input.closest('.q')!.classList.toggle('risk3', risk === 3); input.closest('.q')!.classList.toggle('risk4', risk === 4);
 }
 const levelOf = (kind: SlideKind) => picked.get(kind) ?? UNSET;
 /** つまみは描き替えずに値だけ合わせる（動かしている指が外れないように） */
@@ -304,11 +323,11 @@ async function approve(strongId: string) {
 
 // ---- 重ねて出す画面 ----
 let lastFocus: HTMLElement | null = null;
-function modal(html: string) { lastFocus = document.activeElement as HTMLElement; $('sheet').innerHTML = html; $('modal').classList.remove('low'); if (!$<HTMLDialogElement>('modal').open) $<HTMLDialogElement>('modal').showModal(); }
+function modal(html: string) { lastFocus = document.activeElement as HTMLElement; $('sheet').innerHTML = html; $('modal').classList.remove('low', 'alarm'); if (!$<HTMLDialogElement>('modal').open) $<HTMLDialogElement>('modal').showModal(); }
 /** 下から出す画面。開いている時は中身だけ替える */
 function sheet(html: string) { const d = $<HTMLDialogElement>('modal'); if (d.open) $('sheet').innerHTML = html; else modal(html); d.classList.add('low'); }
 $('modal').addEventListener('click', e => { if (e.target === $('modal') && $('modal').classList.contains('low')) closeModal(); });   // 外側を押すと閉じる
-$('modal').addEventListener('close', () => $('modal').classList.remove('low'));
+$('modal').addEventListener('close', () => $('modal').classList.remove('low', 'alarm'));
 function closeModal() { $<HTMLDialogElement>('modal').close(); lastFocus?.focus?.(); }
 const SAVED = 'golehunter-code-saved';
 const codeSaved = () => storage?.getItem(SAVED) === '1';
@@ -316,27 +335,41 @@ const testNote = () => `仲間は仮のキャラで、記録と会話はこの�
 const nameForm = (value: string, label: string) => `<form data-form="name" class="line"><label class="sr" for="name">なまえ</label><input id="name" value="${esc(value)}" placeholder="なまえ" maxlength="${CONFIG.limits.name}"><button class="hot">${label}</button></form>`;
 
 // ---- 操作 ----
+/** 目標を決める。危険な量なら、先に画面いっぱいで止める */
+async function decide(forced = false) {
+  const p = view.plan; if (!p) return;
+  const kcal = planKcal ?? firstKcal(view);
+  if (riskOf(kcal, p.lines) >= 3 && !forced) {
+    wake(); sfx.dud(); navigator.vibrate?.([200, 80, 200]); modal(dangerHtml(view, kcal)); $('modal').classList.add('alarm');
+    setTimeout(() => { const b = document.getElementById('danger-go') as HTMLButtonElement | null; if (b) b.disabled = false; }, CONFIG.goal.waitMs);
+    return;
+  }
+  await earn('goal', { type: 'plan.set', kcal, sure: planSure }, () => { planEdit = false; planKcal = null; planSure = false; });
+}
 async function record(input: RecordInput, clear?: string) {
+  const fixing = redo === input.kind;
+  await earn(input.kind, { type: 'record.add', input }, () => {
+    if (clear) { drafts.delete(clear); (document.activeElement as HTMLElement | null)?.blur?.(); }
+    if (memoOpen === input.kind) memoOpen = null;
+    if (fixing) redo = null;
+    if (input.kind !== 'weight') picked.delete(input.kind);
+  }, fixing ? '直した' : '記録した');
+}
+/** 送って、カードを引けていたら開封を見せる */
+async function earn(slot: SlotId, cmd: Parameters<typeof send>[0], sent: () => void, plain = '決めた') {
   if (busy) return;
   busy = true; wake();                           // 開封が終わるまで、画面の描き替えと移動を止める
-  const app = $('app'), was = view; let gifts = 0;
+  const app = $('app'); let gifts = 0;
   try {
-    const r = await send({ type: 'record.add', input });
+    const r = await send(cmd);
     if (r?.type !== 'ap') return;
-    if (clear) { drafts.delete(clear); (document.activeElement as HTMLElement | null)?.blur?.(); }
-    const slot: SlotId = input.kind;
-    if (memoOpen === slot) memoOpen = null;
-    const fixing = redo === slot;
-    if (fixing) redo = null;
-    if (slot !== 'weight') picked.delete(slot);
-    if (!r.drawn) { toast(fixing ? '直した' : '記録した'); return; }
+    sent();
+    if (!r.drawn || r.expect === undefined) { toast(plain); return; }
     if (r.pillow) gifts = r.pillow;
-    // 今回引いたカードを、前の画面データとの差から見つける
-    const card = view.cards.find(c => c.got !== null && was.cards.find(x => x.id === c.id)?.got === null), el = card && document.querySelector<HTMLElement>(`#task-${slotOf(card.id)} .q`);
-    if (!card || !el) return;
+    const el = document.querySelector<HTMLElement>(`#task-${slot} .q`); if (!el) return;
     app.inert = true; $('body').scrollTop = 0;   // 剣の行き先を画面に出しておく
-    const rank = rankOf(card.expect), grade = gradeOf(CONFIG.cards[rank]!, r.gained), counts = [...document.querySelectorAll<HTMLElement>('.foes .sword')], now = counts.map(c => Number(c.textContent));
-    await playReveal({ card: el, name: el.querySelector('.n b')!.textContent!, expect: card.expect, rank, gained: r.gained, under: grade === 'under', steps: risesOf(rank, grade, Math.random), targets: counts,
+    const rank = rankOf(r.expect), grade = gradeOf(kindOf(r.expect), r.gained), counts = [...document.querySelectorAll<HTMLElement>('.foes .sword')], now = counts.map(c => Number(c.textContent));
+    await playReveal({ card: el, name: el.querySelector('.n b, header b')!.textContent!, expect: r.expect, rank, gained: r.gained, under: grade === 'under', steps: risesOf(rank, grade, Math.random), targets: counts,
       onLand: (t, n) => { counts[t]!.lastChild!.textContent = String(now[t]! += n); counts[t]!.animate([{ scale: 1.7, color: '#fff' }, { scale: 1 }], { duration: 170 }); } });
   } finally { app.inert = false; busy = false; painted.delete($('q-head')); render(); if (gifts) { sfx.found(); toast(`${sword(gifts, '+')} 枕元に置いてあった力`); } }
 }
@@ -454,6 +487,12 @@ const actions: Record<string, (value: string, id: string, el: HTMLElement) => un
   sound: () => { toggleSound(); modal(settings()); },
   sub: v => { sub = v as typeof sub; render(); $('body').scrollTop = 0; },
   task: v => recordSlide(v as SlideKind),
+  body: () => modal(bodyHtml(view)),
+  plan: () => once('plan', () => decide()),
+  'plan-sure-go': () => once('plan', () => { closeModal(); return decide(true); }),
+  'plan-back': () => { planKcal = view.plan!.lines.mid; planSure = false; closeModal(); render(); },
+  'plan-edit': () => { planKcal = view.plan!.kcal; planSure = riskOf(planKcal!, view.plan!.lines) >= 2; planEdit = true; render(); },
+  'plan-done': v => once('plan', async () => { wake(); const r = await send({ type: 'plan.done', done: v === '1' }); render(); if (r?.type === 'ap' && v) { sfx.found(); toast(r.gained ? `${sword(r.gained, '+')} できた！` : 'できた！'); } }),
   weigh: () => once('weight', () => forms.weight!()),
   'meal-skip': () => once('task', () => record({ kind: 'meal', size: null, text: NO_MEAL })),
   memo: v => { if (memoOpen === v) { memoOpen = null; render(); } else openMemo(v as SlideKind); },
@@ -553,6 +592,8 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target as HTMLInputElement;
   if (el.dataset.slide) { picked.set(el.dataset.slide as SlideKind, Number(el.value)); syncSlide(el.dataset.slide as SlideKind); }
+  if (el.id === 'plan-slide') { planKcal = kcalAt(Number(el.value), view.plan!.lines); syncPlan(); }
+  if (el.id === 'plan-sure') { planSure = el.checked; syncPlan(); }
   if (el.dataset.draft) drafts.set(el.dataset.draft === 'message' ? `message:${room}` : el.dataset.draft, el.value);
 });
 
@@ -568,10 +609,17 @@ const forms: Record<string, () => unknown> = {
     const re = mission?.id === 'reply' && mission.got === null ? mission.re : undefined;
     if (await send({ type: 'message.send', groupId, text, ...(to ? { to } : {}), ...(re ? { re } : {}) })) { if (mission) mission.sent = true; render(true); }
   },
-  name: async () => { if (await send({ type: 'profile.rename', name: $<HTMLInputElement>('name').value })) { closeModal(); render(); await markRead(); } },
+  name: async () => { if (await send({ type: 'profile.rename', name: $<HTMLInputElement>('name').value })) { closeModal(); render(); await markRead(); if (!view.body) actions.body!('', '', document.body); } },
   goal: async () => {
     const kg = $<HTMLInputElement>('goal-kg').value.trim().replace('．', '.');
     if (await send({ type: 'goal.set', kg: kg ? Number(kg) : null, text: $<HTMLInputElement>('goal-text').value })) { closeModal(); render(); }
+  },
+  body: async () => {
+    const num = (id: string) => Number($<HTMLInputElement>(id).value.trim().replace('．', '.') || NaN), sex = document.querySelector<HTMLInputElement>('[name=sex]:checked')?.value;
+    if (!sex || [num('b-cm'), num('b-kg'), num('b-age')].some(Number.isNaN)) { toast('性別、身長、体重、年齢を入れてね'); return; }
+    if (!await send({ type: 'body.set', sex: sex as 'm' | 'f', cm: num('b-cm'), age: num('b-age'), kg: num('b-kg') })) return;
+    const kg = num('b-goal'); if (!Number.isNaN(kg) && kg !== view.goal?.kg) await send({ type: 'goal.set', kg, text: view.goal?.text ?? '' });
+    planKcal = null; closeModal(); render();
   },
   group: async () => { const r = await send({ type: 'group.create', name: $<HTMLInputElement>('gname').value }); if (r?.type === 'group') { closeModal(); await enter('battle', r.groupId); } },
 };
@@ -590,6 +638,12 @@ for (const type of ['pointerdown', 'mousedown']) document.addEventListener(type,
   if (el.closest('.keep') || document.activeElement?.id === 'message' && el.closest('.messages button')) e.preventDefault();
 });
 
+// 「あと2:10で50%」を進める。時間が来たら取り直す
+setInterval(() => {
+  if (document.hidden || busy || tab !== 'battle' || room || sub !== 'quest') return;
+  const now = Date.now(); view = { ...view, now: view.now + now - viewAt }; viewAt = now;
+  if (view.cards.some(c => c.nextAt !== null && c.nextAt <= view.now)) void backend.view().then(refresh, () => {}); else render();
+}, 30_000);
 let waiting = false;                             // 演出の途中に届いた変化。終わったら取り直す
 setInterval(() => { if (waiting && !busy && !document.hidden) { waiting = false; void backend.view().then(refresh, () => {}); } }, 600);
 async function refresh(v: AppView) { if (busy) { waiting = true; return; } take(v); render(); if (!$<HTMLDialogElement>('modal').open) await markRead(); }
@@ -598,7 +652,7 @@ document.addEventListener('visibilitychange', async () => { if (!document.hidden
 
 render();
 if (backend.isNew) modal(`<h2>みんなで倒す</h2><p>食事や今日の動きを記録すると、攻撃の力がたまります。力はチームのもの。<b>休む人がいると、敵が動きやすくなります。</b></p>${nameForm('', 'はじめる')}<p class="hint">${testNote()}</p>`);
-else void markRead();
+else { void markRead(); if (!view.body && tab === 'battle' && !room) actions.body!('', '', document.body); }
 
 if (joined) toast(esc(joined));
 if (remote) void (async () => {
