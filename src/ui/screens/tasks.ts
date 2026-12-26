@@ -65,7 +65,7 @@ export function slotHtml(v: AppView, slot: Exclude<SlotId, 'goal'>, open: boolea
   const skip = slot === 'meal' && !list.length ? `<button class="chip" data-do="meal-skip">${NO_MEAL}</button>` : '';
   return `<section class="${look}"><div class="m"><button class="tap keep" data-do="task" data-value="${slot}" aria-label="${label}"></button>${check}
     <span class="n"><span><b>${name}</b>${count}${skip}</span><span><small id="v-${slot}"></small>${memo}</span></span>
-    <input type="range" id="slide-${slot}" data-slide="${slot}" class="n${LEVELS[slot].length - UNSET}" min="${UNSET}" max="${LEVELS[slot].length - 1}" step="1" aria-label="${name}"></div>
+    <input type="range" id="slide-${slot}" data-slide="${slot}" class="n${LEVELS[slot].length - UNSET}" min="${UNSET}" max="${LEVELS[slot].length - 1}" step="1" aria-label="${name}"></div>${slot === 'meal' ? '<p id="meal-rest" class="rest" aria-live="polite" hidden></p>' : ''}
     ${open ? `<form class="memo" data-form="memo-${slot}"><label class="sr" for="memo-${slot}">${name}の一言</label><input id="memo-${slot}" data-draft="memo-${slot}" placeholder="${slot === 'meal' ? '何を食べた？' : '何をした？'}" autocomplete="off" maxlength="${CONFIG.limits.memo}" enterkeyhint="done"><button class="hot keep">記録</button></form>` : ''}${band}</section>`;
 }
 /** 1日1回の物が終わった姿。高さは終わる前と同じ。押すと直せる */

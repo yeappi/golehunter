@@ -60,8 +60,8 @@ export interface CareerView {
 }
 /** 自分の今日のカード。expect は今記録した時の期待度で、報酬がもうなければ null。nextAt は高い報酬に戻る時刻。got は1日1回の物の結果 */
 export interface CardView { id: SlotId; expect: number | null; high: boolean; mark: string; nextAt: number | null; got: number | null }
-/** 今日の目標。eaten は量を選んで記録した食事の合計、streak は昨日までに危ない量が続いた日数 */
-export interface GoalCardView { lines: Lines; kcal: number | null; done: boolean | null; add: number; last: number | null; eaten: number; meals: number; streak: number; doneFrom: number }
+/** 今日の目標。eaten は量を選んで記録した食事の合計、streak は昨日までに少なすぎる量が続いた日数。over は直近で多かった日数と、続けた時に1年で増える体重 */
+export interface GoalCardView { lines: Lines; kcal: number | null; done: boolean | null; add: number; last: number | null; eaten: number; meals: number; streak: number; doneFrom: number; over: { days: number; yearKg: number } }
 export interface AppView {
   live: string[];                    // 自分のチームの知らせを受け取る合言葉。仮サーバーでは空
   push: { key: string | null; off: PushKind[] };   // key は、送る側（LIFEBOOK）がつながるまで null
@@ -93,13 +93,18 @@ function raidsOf(attacks: Attack[], nameOf: (questId: string) => string, userNam
 
 function sharedPlan(w: World, userId: string, today: string): MemberView['plan'] {
   const p = planOn(w, userId, today), l = linesFor(w, userId);
-  return p && l && riskOf(p.kcal, l) < 3 ? { name: planName(p.kcal, l), done: p.done } : null;
+  return p && l && riskOf(p.kcal, l) < 1 ? { name: planName(p.kcal, l), done: p.done } : null;
 }
 function goalCard(w: World, userId: string, today: string): GoalCardView | null {
   const lines = linesFor(w, userId); if (!lines) return null;
-  const p = planOn(w, userId, today), sizes = w.records.flatMap(r => r.userId === userId && r.day === today && r.input.kind === 'meal' && r.input.size != null ? [MEAL_SIZES[r.input.size]![2]] : []);
-  let streak = 0; for (let d = addDays(today, -1); ; d = addDays(d, -1)) { const x = planOn(w, userId, d); if (!x || riskOf(x.kcal, lines) < 3) break; streak++; }
-  return { lines, kcal: p?.kcal ?? null, done: p?.done ?? null, add: p?.add ?? 0, last: w.plans[userId]?.filter(x => x.day < today).at(-1)?.kcal ?? null, eaten: sizes.reduce<number>((a, b) => a + b, 0), meals: sizes.length, streak, doneFrom: doneFrom(today) };
+  const sizesOn = (day: string) => w.records.flatMap(r => r.userId === userId && r.day === day && r.input.kind === 'meal' && r.input.size != null ? [MEAL_SIZES[r.input.size]![2] as number] : []);
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0), p = planOn(w, userId, today), sizes = sizesOn(today), O = CONFIG.over;
+  // 決めた量と食べた記録の、多い方で数える。どちらもない日は標準どおりとみなす
+  const extras = Array.from({ length: O.days }, (_, i) => { const d = addDays(today, -i), n = Math.max(planOn(w, userId, d)?.kcal ?? 0, sum(sizesOn(d))); return n ? n - lines.mid : 0; });
+  const goal = w.goals[userId]?.kg ?? null, gaining = goal !== null && goal > bodyOf(w, userId)!.kg;     // 増やしたい人には出さない
+  const over = { days: gaining ? 0 : extras.filter(n => n >= O.extra).length, yearKg: Math.round(sum(extras) / O.days / 100 * O.yearKg) };
+  let streak = 0; for (let d = addDays(today, -1); ; d = addDays(d, -1)) { const x = planOn(w, userId, d); if (!x || riskOf(x.kcal, lines) < 1) break; streak++; }
+  return { lines, kcal: p?.kcal ?? null, done: p?.done ?? null, add: p?.add ?? 0, last: w.plans[userId]?.filter(x => x.day < today).at(-1)?.kcal ?? null, eaten: sum(sizes), meals: sizes.length, streak, doneFrom: doneFrom(today), over };
 }
 /** 画面に渡してよい情報だけを取り出す。他人の実体重・目標・お知らせ・非共有の記録・参加していないグループはここで落とす */
 export function viewFor(w: World, userId: string, now: number): AppView {

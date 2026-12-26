@@ -496,12 +496,20 @@ describe('今日の目標', () => {
     expect(ap('g1', 'a')).toBe(30); expect(missedOf(w, 'g1', '2026-12-24')).toBeLessThan(before); expect(viewFor(w, 'a', NIGHT).cards.every(c => c.expect === null && c.nextAt === null)).toBe(true);
   });
   test('できなかった時は足さない。記録の分は残る', () => { run('a', body); plan(2700); expect(done(false).gained).toBe(0); expect(ap('g1', 'a')).toBe(10); });
-  test('少なすぎる量はチェックが要る。800以下は、決めても達成してもごほうびなし。上げればもらえる', () => {
-    run('a', body); expect(() => plan(1500)).toThrow(); expect(plan(700, true)).toMatchObject({ gained: 0, drawn: false });
-    expect(viewFor(w, 'a', NOW).groups[0]!.members.find(m => m.id === 'a')!.active).toBe(false);
-    expect(plan(2700).gained).toBe(10); plan(700, true); expect(() => done()).toThrow(); expect(ap('g1', 'a')).toBe(10);
+  test('800以下はチェックが要る。ごほうびはどの量でも同じ', () => { run('a', body); expect(() => plan(800)).toThrow(); expect(plan(700, true).gained).toBe(10); expect(done().gained).toBe(20); });
+  test('cut を入れた時は、800以下は決めても達成してもごほうびなし。上げればもらえる', () => {
+    CONFIG.goal.cut = true;
+    try {
+      run('a', body); expect(plan(700, true)).toMatchObject({ gained: 0, drawn: false }); expect(viewFor(w, 'a', NOW).groups[0]!.members.find(m => m.id === 'a')!.active).toBe(false);
+      expect(plan(2700).gained).toBe(10); plan(700, true); expect(() => done()).toThrow(); expect(ap('g1', 'a')).toBe(10);
+    } finally { CONFIG.goal.cut = false; }
   });
-  test('危ない線より下は、ごほうびが減る', () => { run('a', body); const low = plan(1000, true).gained; expect(low).toBeLessThan(5); const add = done().gained; expect(low + add).toBeLessThan(15); });
+  test('多い日が続くと数える。決めた量と食べた記録の多い方。増やしたい人には出さない', () => {
+    run('a', body); const over = (at: number) => viewFor(w, 'a', at).plan!.over, D = DAY_MS;
+    plan(3200); plan(2000, false, NOW + D); for (let i = 0; i < 2; i++) run('a', { type: 'record.add', input: { kind: 'meal', size: 6, text: '' } }, NOW + D);
+    expect(over(NOW + D).days).toBe(2); plan(2700, false, NOW + 2 * D); expect(over(NOW + 2 * D)).toEqual({ days: 2, yearKg: 4 }); expect(over(NOW + 8 * D).days).toBe(0);
+    run('a', { type: 'goal.set', kg: 80, text: '' }, NOW + 2 * D); expect(over(NOW + 2 * D).days).toBe(0);
+  });
   test('体の数字、食べる量の数字、危ない量に決めたことは仲間に渡らない', () => {
     run('a', { ...body, cm: 171.5, kg: 68.4 }); plan(2650); let seen = viewFor(w, 'b', NOW); const text = JSON.stringify(seen);
     for (const x of ['171.5', '68.4', '2650']) expect(text).not.toContain(x);

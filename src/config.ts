@@ -15,8 +15,11 @@ export const CONFIG = {
   // 食事と運動の報酬。hours 空ければ high、空いていなければ low。highMax は食事と運動でそれぞれ、lowMax は合わせて1日の回数
   spaced: { hours: 4, high: 50, highMax: 3, lowMax: 3 },
   // 目標カード。expect は朝に決めた時の期待度、top は「できた」で届く1日の合計AP。
-  // 食べる量の線は標準の摂取量（基礎代謝×active）に対する割合で、stop・none・low は kcal。stop から none まで、ごほうびが指数関数（fade が大きいほど急）で減る
-  goal: { expect: 50, top: 30, doneHour: 20, active: 1.75, high: 1.7, warn: 0.8, check: 0.65, stop: { m: 1200, f: 1000 }, none: 800, low: 700, fade: 3, step: 50, meal: 700, adult: 18, thin: 18.5, waitMs: 3000 },
+  // 食べる量の線（kcal）。標準は基礎代謝×active。stop より下は赤い警告、none 以下はチェックと画面いっぱいの警告。
+  // cut を true にすると、量が少ないほどごほうびが減る（stop から指数関数で減り、none 以下は0。fade は急さ）。数値の調整中なので切ってある。知らない人に広げる前に入れる
+  goal: { expect: 50, top: 30, doneHour: 20, active: 1.75, high: 1.7, stop: { m: 1200, f: 1000 }, none: 800, low: 700, cut: false, fade: 3, step: 50, meal: 700, adult: 18, thin: 18.5, waitMs: 3000 },
+  // 多い日が続いた時の警告。標準+extra を超えた日が、直近 days 日で yellow 日・red 日以上。毎日100kcal多いと1年で yearKg 増える目安（Hall 2011）
+  over: { extra: 500, days: 7, yellow: 3, red: 5, yearKg: 2.1 },
   // 敵を止める力。1人が1日に need までためる。spaced は食事と運動の50%の回、once は体重・生活の動き・目標を決める・できた、social は応援・返事・会話・いいね
   work: { need: 16, spaced: 3, once: 2, socialMax: 2 },
   // 上ぶれのうち、jackpot の割合で jackpotAp（全画面の演出）

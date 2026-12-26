@@ -20,8 +20,8 @@ import { battleFrame, reportHtml } from './screens/battle.js';
 import { chatBody, chatDock } from './screens/chat.js';
 import { apNow, meBody, pushHtml, settingsHtml } from './screens/me.js';
 import { levelHtml, levelName, questHeadHtml, rankOf, recordedLevel, slideInput, slotHtml, SLOTS, subHtml, tasksFrame, UNSET, type SlideKind, type SlotId } from './screens/tasks.js';
-import { amountHtml, bodyHtml, dangerHtml, firstKcal, goalHtml, warnHtml } from './screens/goal.js';
-import { kcalAt, payOf, posOf, riskOf } from '../domain/goal.js';
+import { amountHtml, bodyHtml, dangerHtml, firstKcal, goalHtml, payIn, restOf, warnHtml } from './screens/goal.js';
+import { kcalAt, posOf, riskOf } from '../domain/goal.js';
 import { bagHtml, gachaHtml, type PrizeView } from './screens/items.js';
 import { coinRange, subName, subsHtml } from './screens/subs.js';
 import { questList } from './screens/lists.js';
@@ -152,15 +152,15 @@ function renderBoard(body: HTMLElement) {
 }
 /** 目標のつまみ。チェックを入れるまでは、チェックの線で止まる */
 function syncPlan() {
-  const l = view.plan!.lines, input = $<HTMLInputElement>('plan-slide'), floor = planSure ? l.low : Math.max(l.low, l.check), kcal = Math.max(floor, planKcal ?? firstKcal(view)), risk = riskOf(kcal, l);
-  const stuck = planKcal !== null && planKcal < floor || kcal <= l.check && l.low < l.check;
+  const l = view.plan!.lines, input = $<HTMLInputElement>('plan-slide'), safe = l.none + CONFIG.goal.step, floor = planSure ? l.low : Math.max(l.low, safe), kcal = Math.max(floor, planKcal ?? firstKcal(view)), risk = riskOf(kcal, l);
+  const stuck = planKcal !== null && planKcal < floor || kcal <= safe && l.low < safe;
   if (planKcal !== null) planKcal = kcal;
   const pos = posOf(kcal, l); if (Math.abs(Number(input.value) - pos) > 0.6) input.value = String(pos);
   input.setAttribute('aria-valuetext', `${kcal}キロカロリー`);
-  put($('plan-amount'), amountHtml(kcal, l)); put($('plan-warn'), l.low === l.mid && kcal === l.mid ? '<p class="w0">これより減らさなくていい。</p>' : warnHtml(kcal, l));
-  const hope = document.querySelector<HTMLElement>('#task-goal .yes em'); if (hope) hope.textContent = `${Math.floor(CONFIG.goal.expect * payOf(kcal, l))}%`;
+  put($('plan-amount'), amountHtml(kcal, l)); put($('plan-warn'), l.low === l.mid && kcal === l.mid ? '<p class="w0">これより減らさなくていい。</p>' : warnHtml(view, kcal));
+  const hope = document.querySelector<HTMLElement>('#task-goal .yes em'); if (hope) hope.textContent = `${Math.floor(CONFIG.goal.expect * payIn(view, kcal))}%`;
   $('plan-sure-row').hidden = !stuck && !planSure; $<HTMLInputElement>('plan-sure').checked = planSure;
-  input.closest('.q')!.classList.toggle('risk3', risk === 3); input.closest('.q')!.classList.toggle('risk4', risk === 4);
+  input.closest('.q')!.classList.toggle('risk3', risk === 1); input.closest('.q')!.classList.toggle('risk4', risk === 2);
 }
 const levelOf = (kind: SlideKind) => picked.get(kind) ?? UNSET;
 /** つまみは描き替えずに値だけ合わせる（動かしている指が外れないように） */
@@ -169,6 +169,7 @@ function syncSlide(kind: SlideKind) {
   if (input.value !== String(level)) input.value = String(level);
   input.setAttribute('aria-valuetext', levelName(kind, level));
   $(`v-${kind}`).innerHTML = levelHtml(kind, level);
+  if (kind === 'meal') { const r = restOf(view, level), el = $('meal-rest'); el.hidden = !r; el.className = r?.over ? 'rest over' : 'rest'; put(el, r?.text ?? ''); }
   input.closest('.q')!.classList.toggle('ready', level >= 0);
 }
 /** 飛んできた先の、入力欄の上に出す案内 */
@@ -339,7 +340,7 @@ const nameForm = (value: string, label: string) => `<form data-form="name" class
 async function decide(forced = false) {
   const p = view.plan; if (!p) return;
   const kcal = planKcal ?? firstKcal(view);
-  if (riskOf(kcal, p.lines) >= 3 && !forced) {
+  if (riskOf(kcal, p.lines) === 2 && !forced) {
     wake(); sfx.dud(); navigator.vibrate?.([200, 80, 200]); modal(dangerHtml(view, kcal)); $('modal').classList.add('alarm');
     setTimeout(() => { const b = document.getElementById('danger-go') as HTMLButtonElement | null; if (b) b.disabled = false; }, CONFIG.goal.waitMs);
     return;

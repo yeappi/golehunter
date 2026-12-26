@@ -135,14 +135,13 @@ describe('今日の食べる量', () => {
   test('標準は体から計算し、線は下から順に並ぶ', () => {
     expect([Math.round(restingOf(man)), Math.round(restingOf(woman))]).toEqual([1555, 1184]);
     expect([l.mid, linesOf(woman).mid]).toEqual([2700, 2050]);
-    for (const b of [man, woman, { sex: 'f', cm: 145, age: 85, kg: 40 } as const, { sex: 'm', cm: 190, age: 20, kg: 130 } as const]) { const x = linesOf(b); expect([x.none, x.stop, x.check, x.warn, x.mid, x.high]).toEqual([x.none, x.stop, x.check, x.warn, x.mid, x.high].sort((a, b) => a - b)); }
+    for (const b of [man, woman, { sex: 'f', cm: 145, age: 85, kg: 40 } as const, { sex: 'm', cm: 190, age: 20, kg: 130 } as const]) { const x = linesOf(b), list = [x.none, x.stop, x.mid, x.high]; expect(list).toEqual([...list].sort((a, b) => a - b)); }
   });
-  test('ごほうびは、危ない線までは同じ。そこから急に減って、800以下は0', () => {
-    expect([l.high, l.mid, l.check, l.stop].map(k => payOf(k, l))).toEqual([1, 1, 1, 1]);
-    const down = [1200, 1100, 1000, 900, 800, 700].map(k => payOf(k, l));
-    for (let i = 1; i < 5; i++) expect(down[i]!).toBeLessThan(down[i - 1]!);
-    expect(down[1]!).toBeLessThan(0.5); expect(down.slice(4)).toEqual([0, 0]);
-    expect([2700, 2000, 1500, 1100, 800].map(k => riskOf(k, l))).toEqual([0, 1, 2, 3, 4]);
+  test('ごほうびは、どの量でも同じ。cut を入れると、1200から急に減って800以下は0', () => {
+    expect([l.high, l.mid, 1200, 800, 700].map(k => payOf(k, l))).toEqual([1, 1, 1, 1, 1]);
+    CONFIG.goal.cut = true; const down = [l.mid, 1200, 1100, 1000, 900, 800, 700].map(k => payOf(k, l)); CONFIG.goal.cut = false;
+    expect([down[0], down[1], down[5], down[6]]).toEqual([1, 1, 0, 0]); for (let i = 2; i < 6; i++) expect(down[i]!).toBeLessThan(down[i - 1]!); expect(down[2]!).toBeLessThan(0.5);
+    expect([2700, 1500, 1200, 1150, 850, 800].map(k => riskOf(k, l))).toEqual([0, 0, 0, 1, 1, 2]);
   });
   test('18歳未満とやせている人は、標準より下へ動かせない', () => {
     expect(linesOf({ ...man, age: 17 }).low).toBe(linesOf({ ...man, age: 17 }).mid); expect(linesOf({ ...woman, kg: 45 }).low).toBe(linesOf({ ...woman, kg: 45 }).mid);
